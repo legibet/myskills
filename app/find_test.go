@@ -88,7 +88,7 @@ func (sh *fakeSH) searched() []string {
 
 // openFind shows Find, whose field takes the keyboard.
 func (h *harness) openFind() {
-	h.a.page = pageFind
+	h.tt.Key(ui.Cmd, ui.Key3)
 	h.settle()
 }
 
@@ -149,7 +149,7 @@ func TestFindReturnSearchesAtOnce(t *testing.T) {
 	h.openFind()
 	h.tt.Type("review")
 	h.tt.Key(0, ui.KeyEnter)
-	if !h.a.find.due.IsZero() || !h.a.busy[findSearch] {
+	if h.a.find.found.Peek().work != searching {
 		t.Fatal("Return should search without waiting")
 	}
 	h.settle()
@@ -186,12 +186,19 @@ func TestFindDropsStaleSearches(t *testing.T) {
 	h.enter()
 	h.want("acme/skills · 12.3K installs")
 	h.wantNo("Search failed")
+}
 
-	// An answer to an earlier search is dropped.
-	h.a.searched(h.a.find.seq-1, "rev", []skillssh.Result{{Source: "x/y", SkillID: "stale-skill"}}, nil)
-	h.settle()
-	h.wantNo("stale-skill")
-	h.want("acme/skills · 12.3K installs")
+// A search that finds the same rows as the one before keeps one chosen.
+func TestFindSameResultsKeepTheChoice(t *testing.T) {
+	h, sh := findHarness(t)
+	sh.results["rev"] = sh.results["review"]
+	h.start()
+	h.openFind()
+	h.typeText("rev")
+	h.typeText("iew")
+	if got, want := h.a.find.key.Peek(), resultKey(sh.results["review"][0]); got != want {
+		t.Errorf("chosen %q, want %q", got, want)
+	}
 }
 
 func TestFindAddsSearchResult(t *testing.T) {
@@ -201,8 +208,8 @@ func TestFindAddsSearchResult(t *testing.T) {
 	h.openFind()
 	h.typeText("review")
 	h.click("Add review")
-	if h.alert() != "" {
-		t.Fatalf("alert %q", h.alert())
+	if h.alert().title != "" {
+		t.Fatalf("alert %q", h.alert().title)
 	}
 	sk := h.skill("review")
 	if sk.Record == nil || sk.Record.Source.URL != "https://github.com/acme/skills.git" || sk.Record.Source.Path != "skills/review" {
@@ -216,9 +223,19 @@ func TestFindAddsSearchResult(t *testing.T) {
 		t.Error("an added skill still offers Add")
 	}
 	h.click("Show in Skills")
-	if h.a.page != pageSkills || h.a.skills.path != "review" {
-		t.Fatalf("page %q, skill %q", h.a.page, h.a.skills.path)
+	if h.a.page.Peek() != pageSkills || h.a.skills.path.Peek() != "review" {
+		t.Fatalf("page %q, skill %q", h.a.page.Peek(), h.a.skills.path.Peek())
 	}
+
+	// Another source's skill in its place is not the one added.
+	if _, err := h.svc.Remove(sk); err != nil {
+		t.Fatal(err)
+	}
+	h.add(h.repo("mine", map[string]string{"review": "review"}))
+	h.a.reload()
+	h.openFind()
+	h.want("Conflict")
+	h.wantNo("Added")
 }
 
 func TestFindMarksResultsInLibrary(t *testing.T) {
@@ -251,7 +268,7 @@ func TestFindBrowsesGitSource(t *testing.T) {
 
 	h.enter()
 	h.want("alpha", "skills/alpha", "2 skills", "Conflict", "Use alpha.", "The body of alpha.")
-	root := h.a.find.fetched.Root
+	root := h.a.find.found.Peek().fetched.Root
 	h.click("Add alpha")
 	if sk := h.skill("alpha"); sk.Record == nil || sk.Record.Source.Path != "skills/alpha" {
 		t.Fatalf("alpha = %+v", sk)
@@ -275,7 +292,7 @@ func TestFindKeepsCheckoutForAddsInFlight(t *testing.T) {
 	h.openFind()
 	h.typeText(url)
 	h.click("Fetch")
-	f := h.a.find.fetched
+	f := h.a.find.found.Peek().fetched
 	h.a.find.hold(f) // as an add in flight does
 	h.query(url + "/more")
 	h.a.work.Wait()
@@ -286,10 +303,9 @@ func TestFindKeepsCheckoutForAddsInFlight(t *testing.T) {
 	h.wantGone(f.Root)
 
 	// Quitting removes the checkout shown.
-	h.a.find.query = url
-	h.a.submitQuery()
-	h.settle()
-	root := h.a.find.fetched.Root
+	h.query(url)
+	h.click("Fetch")
+	root := h.a.find.found.Peek().fetched.Root
 	h.a.close()
 	h.wantGone(root)
 }
@@ -304,8 +320,8 @@ func TestFindLinksChosenFolder(t *testing.T) {
 	h.openFind()
 	h.click("Choose Folder…")
 	h.want("alpha", "beta", "2 skills", "Link Folder", "The body of alpha.")
-	if h.a.find.query != dir {
-		t.Fatalf("query = %q", h.a.find.query)
+	if h.a.find.query.Peek() != dir {
+		t.Fatalf("query = %q", h.a.find.query.Peek())
 	}
 
 	h.click("Link Folder")

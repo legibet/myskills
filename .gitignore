@@ -1,5 +1,6 @@
 /myskills
 /dist/
+.mygo/
 .DS_Store
 .agents/
 .claude/

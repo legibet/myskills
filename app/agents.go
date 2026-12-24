@@ -1,10 +1,10 @@
 package main
 
 import (
-	"fmt"
 	"slices"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/legibet/myskills/internal/agent"
@@ -13,181 +13,184 @@ import (
 
 // agentsPage is the state of the Agents page.
 type agentsPage struct {
-	add addAgent
+	adding *ui.Signal[*addAgent] // the Add Agent dialog, nil while it is closed
 }
 
-// addAgent is the Add Agent dialog.
-type addAgent struct {
-	open                      bool
-	id, name, project, global string
-	saving                    bool
-	err                       string // why core refused the agent
-}
+func newAgentsPage() agentsPage { return agentsPage{adding: ui.NewSignal[*addAgent](nil)} }
 
-func (a *app) agentsView(c *ui.Context) {
-	pal := colors(c)
-	bar(c).Padding(0, max(14, c.TitleBar().Right+10), 0, 24).Children(func() {
-		detail := ""
-		if a.data.read {
-			detail = fmt.Sprintf("%d agents · %d %s", len(a.data.agents), len(a.data.defaults), plural(len(a.data.defaults), "default", "defaults"))
-		}
-		paneTitle(c, "Agents", detail)
-		iconTextButton(c, iconAdd, "Add Agent…", plain).Disabled(!a.data.read).OnClick(func() { a.agents.add = addAgent{open: true} })
+// agentsKey is the op.key of every change to the agents.
+const agentsKey = "agents:"
+
+func (a *app) agentsView() {
+	loaded := func() bool { return a.data.Get().loaded() }
+	bar(clearOfControls()).Children(func() {
+		paneTitle("Agents", func() string {
+			d := a.data.Get()
+			if !d.loaded() {
+				return ""
+			}
+			return plural(len(d.agents), "agent", "agents") + " · " + plural(len(d.defaults), "default", "defaults")
+		})
+		ui.Show(a.showsWork(agentsKey), func() { toolSpinner("Working") })
+		button("Add Agent…").Disabled(func() bool { return !loaded() }).OnClick(func() { a.agents.adding.Set(newAddAgent()) })
 	})
-	if !a.data.read {
-		loading(c)
-		return
-	}
-	ui.Scroll(c).Grow(1).MinHeight(0).Children(func() {
-		ui.Column(c).Padding(4, 24, 40, 24).Gap(10).MaxWidth(760).Children(func() {
-			ui.Text(c, "Skills are placed in the skill directories of these agents. New enablements use the defaults.").
-				FontSize(textSmall(c)).TextColor(pal.text2).Padding(0, 2)
-			group(c, "", func(g *rowGroup) {
-				for _, ag := range a.data.agents {
-					a.agentRow(c, g, ag)
-				}
+	ui.Show(loaded, func() {
+		ui.ScrollView().Style(grow).Children(func() {
+			ui.Column().Style(s.Padding(6, 24, 40, 18), s.Gap(12), s.MaxWidth(780), s.Width(s.Fill)).Children(func() {
+				ui.Text("Skills are placed in these agents' directories. Enabling a skill uses the defaults.").Style(small)
+				agents := derive(func() []agent.Agent { return a.data.Get().agents })
+				card(func() { ui.For(agents, func(ag agent.Agent) string { return ag.ID }, a.agentRow) })
 			})
 		})
-	})
-	a.addAgentView(c)
+	}, func() { waiting("Loading…") })
+	ui.DialogFor(a.agents.adding, a.addAgentView)
 }
 
 // agentRow is an agent: its directories, whether it is a default, and
 // removing it when it is custom.
-func (a *app) agentRow(c *ui.Context, g *rowGroup, ag agent.Agent) {
-	pal := colors(c)
-	_, builtin := agent.Find(agent.Builtins, ag.ID)
-	isDefault := slices.Contains(a.data.defaults, ag.ID)
-	g.row(c.Key(ag.ID)).Padding(12, 14).Gap(16).Children(func() {
-		ui.Column(c).Grow(1).MinWidth(0).Gap(6).Children(func() {
-			ui.Row(c).Gap(8).AlignItems(ui.Baseline).Children(func() {
-				ui.Text(c, ag.Name).FontWeight(600).SingleLine()
+func (a *app) agentRow(ag agent.Agent) {
+	busy := a.showsWork(agentsKey)
+	isDefault := func() bool { return slices.Contains(a.data.Get().defaults, ag.ID) }
+	last := func() bool { return isDefault() && len(a.data.Get().defaults) == 1 }
+	ui.Row().Style(rowStyle, s.Padding(12, 14), s.Gap(16)).Children(func() {
+		ui.Column().Style(grow, s.Gap(6)).Children(func() {
+			ui.Row().Style(s.Gap(8), s.Align(s.Baseline)).Children(func() {
+				ui.Text(ag.Name).Style(strong, oneLine)
 				if ag.Name != ag.ID {
-					ui.Text(c, ag.ID).FontSize(textSmall(c)).TextColor(pal.text2).SingleLine()
+					ui.Text(ag.ID).Style(small, oneLine)
 				}
 			})
-			dir := func(label, path string) {
-				ui.Row(c).Gap(10).Children(func() {
-					ui.Text(c, label).FontSize(textSmall(c)).TextColor(pal.text2).Width(textSmall(c) * 4).Shrink(0)
-					if path == "" {
-						ui.Text(c, "None").FontSize(textSmall(c)).TextColor(pal.text3)
-						return
-					}
-					ui.Text(c, path).FontSize(textSmall(c)).Font("monospace").SingleLine().TruncateMiddle().Shrink(1).MinWidth(0).Selectable()
-				})
-			}
-			dir("Project", ag.Project)
 			global := ""
-			if gd, ok := ag.GlobalDir(); ok {
-				global = core.Tilde(gd)
+			if dir, ok := ag.GlobalDir(); ok {
+				global = core.Tilde(dir)
 			}
-			dir("Global", global)
+			ui.Box().Style(s.Columns(s.Tracks(s.FitContent(), s.Fr(1))), s.GapX(12), s.GapY(3), s.Align(s.Center)).Children(func() {
+				for _, dir := range [][2]string{{"Project", ag.Project}, {"Global", global}} {
+					ui.Text(dir[0]).Style(small)
+					if dir[1] == "" {
+						ui.Text("None").Style(smallSize, s.TextColor(faint))
+					} else {
+						pathText(dir[1]).Style(smallSize, s.Font("monospace")).Selectable()
+					}
+				}
+			})
 		})
-		control := "default:" + ag.ID
-		on := a.toggled(control, "agents", isDefault)
-		last := isDefault && len(a.data.defaults) == 1
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Shrink(0).Children(func() {
-			ui.Text(c, "Default").FontSize(textSmall(c)).TextColor(pal.text2)
-			sw := ui.Switch(c, &on).Label("Default for " + ag.Name).Disabled(last || a.working(c, "agents"))
-			if last {
-				sw.Tooltip("New enablements need at least one agent")
-			}
-			if sw.Changed() {
-				a.intents[control] = on
-				a.setDefault(ag.ID, on)
-			}
-		})
-		ui.Box(c).Size(28, 28).Shrink(0).Children(func() {
-			if !builtin {
-				toolButton(c, iconDisable, "Remove "+ag.Name+"…").Disabled(a.working(c, "agents")).OnClick(func() { a.confirmRemoveAgent(ag) })
-			}
+		if _, builtin := agent.Find(agent.Builtins, ag.ID); !builtin {
+			toolButton(iconTrash, "Remove "+ag.Name+"…").Disabled(busy).OnClick(func() { a.confirmRemoveAgent(ag) })
+		}
+		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Text("Default").Style(small)
+			on := a.toggle(agentsKey, isDefault)
+			ui.Switch(on, "").Label("Default for " + ag.Name).
+				Disabled(func() bool { return last() || busy() }).
+				Tooltip(func() string {
+					if last() {
+						return "Enabling a skill needs at least one agent"
+					}
+					return ""
+				}).
+				OnChange(func() { a.setDefault(ag.ID, on.Peek()) })
 		})
 	})
 }
 
 // setDefault makes an agent a default, or not, keeping the agent order.
 func (a *app) setDefault(id string, on bool) {
+	d := a.data.Peek()
 	var ids []string
-	for _, ag := range a.data.agents {
-		if ag.ID == id && on || ag.ID != id && slices.Contains(a.data.defaults, ag.ID) {
+	for _, ag := range d.agents {
+		if ag.ID == id && on || ag.ID != id && slices.Contains(d.defaults, ag.ID) {
 			ids = append(ids, ag.ID)
 		}
 	}
-	a.start(op{key: "agents", fail: "Couldn't change the default agents", run: func(bool) outcome {
+	a.start(op{key: agentsKey, fail: "Couldn't change the default agents", run: func(bool) outcome {
 		return outcome{err: a.svc.SetDefaultAgents(ids)}
 	}}, false)
 }
 
 // confirmRemoveAgent asks before removing a custom agent (docs/enabling.md).
 func (a *app) confirmRemoveAgent(ag agent.Agent) {
-	msg := "Its links are removed globally and in every known project; its copies stay as unmanaged files."
-	a.ask("Remove "+ag.Name+"?", msg, "Remove", func() {
-		a.start(op{key: "agents", fail: "Couldn't remove " + ag.Name, run: func(bool) outcome {
+	a.ask("Remove "+ag.Name+"?", "Its links are removed globally and in every known project; its copies stay as unmanaged files.", "Remove", func() {
+		a.start(op{key: agentsKey, fail: "Couldn't remove " + ag.Name, run: func(bool) outcome {
 			_, err := a.svc.RemoveAgent(ag.ID)
 			return outcome{err: err}
 		}}, false)
 	})
 }
 
+// addAgent is the Add Agent dialog.
+type addAgent struct {
+	id, name, project, global *ui.Signal[string]
+	saving                    *ui.Signal[bool]
+	refused                   *ui.Signal[string] // why core refused the agent
+}
+
+func newAddAgent() *addAgent {
+	text := func() *ui.Signal[string] { return ui.NewSignal("") }
+	return &addAgent{id: text(), name: text(), project: text(), global: text(), saving: ui.NewSignal(false), refused: text()}
+}
+
+// ready reports whether the agent can be added.
+func (d *addAgent) ready() bool { return !d.saving.Get() && strings.TrimSpace(d.id.Get()) != "" }
+
 // addAgentView is the Add Agent dialog. Core validates the agent; what it
 // refuses shows in the dialog, which stays open.
-func (a *app) addAgentView(c *ui.Context) {
-	d := &a.agents.add
-	if !d.open {
-		return
-	}
-	pal := colors(c)
-	ui.Modal(c, &d.open, func() {
-		ui.Column(c).Width(440).Gap(16).Children(func() {
-			ui.Column(c).Gap(4).Children(func() {
-				ui.Text(c, "Add Agent").FontSize(textHeading(c)).FontWeight(700)
-				ui.Text(c, "An agent myskills doesn't know: where it reads skills in a project, globally, or both.").FontSize(textSmall(c)).TextColor(pal.text2).LineHeight(1.4)
+func (a *app) addAgentView(d *addAgent, panel ui.Element) {
+	panel.Label("Add Agent").Style(s.Width(460), s.Gap(16))
+	ui.Column().Style(s.Gap(4)).Children(func() {
+		ui.Text("Add Agent").Style(headingSize, s.FontWeight(s.Bold))
+		ui.Text("An agent MySkills doesn't know: where it reads skills in a project, globally, or both.").Style(small, s.LineHeight(1.35))
+	})
+	ui.Form(func() {
+		field := func(label string, value *ui.Signal[string], placeholder string) (*ui.FieldElement, *ui.TextInputElement) {
+			var input *ui.TextInputElement
+			f := ui.Field(label, func() {
+				input = ui.TextInput(value).Placeholder(placeholder).OnSubmit(func() { a.addAgent(d) })
+				input.Style(s.BorderWidth(0))
 			})
-			ui.Form(c, func() {
-				ui.Field(c, "ID", func() { ui.TextInput(c, &d.id).Placeholder("grok").AutoFocus() }).
-					Description("Lowercase letters, digits and hyphens.")
-				ui.Field(c, "Name", func() { ui.TextInput(c, &d.name).Placeholder("Grok") })
-				ui.Field(c, "Project directory", func() { ui.TextInput(c, &d.project).Placeholder(".grok/skills") }).
-					Description("Relative to a project's root.")
-				ui.Field(c, "Global directory", func() { ui.TextInput(c, &d.global).Placeholder("~/.grok/skills") })
-			}).OnSubmit(a.addAgent)
-			if d.err != "" {
-				ui.Text(c, d.err).FontSize(textSmall(c)).TextColor(pal.red).Selectable()
-			}
-			ui.Row(c).Gap(8).Justify(ui.End).AlignItems(ui.Center).Children(func() {
-				if d.saving {
-					spinner(c, "Adding")
-				}
-				if button(c, "Cancel", plain).Clicked() {
-					d.open = false
-				}
-				button(c, "Add", primary).Disabled(d.saving || strings.TrimSpace(d.id) == "").OnClick(a.addAgent)
-			})
-		})
+			return f, input
+		}
+		id, input := field("ID", d.id, "grok")
+		id.Description("Lowercase letters, digits and hyphens.")
+		input.Focus()
+		field("Name", d.name, "Grok")
+		project, _ := field("Project directory", d.project, ".grok/skills")
+		project.Description("Relative to a project's root.")
+		field("Global directory", d.global, "~/.grok/skills")
+	})
+	ui.Show(func() bool { return d.refused.Get() != "" }, func() {
+		ui.Text(d.refused).Style(smallSize, s.TextColor(s.Palette.Danger)).Role(ui.RoleAlert).Selectable()
+	})
+	ui.Row().Style(s.Gap(8), s.Justify(s.End), s.Align(s.Center)).Children(func() {
+		ui.Show(d.saving, func() { spinner("Adding") })
+		button("Cancel").OnClick(func() { a.agents.adding.Set(nil) })
+		primary("Add").Disabled(func() bool { return !d.ready() }).OnClick(func() { a.addAgent(d) })
 	})
 }
 
-func (a *app) addAgent() {
-	d := &a.agents.add
-	if d.saving || strings.TrimSpace(d.id) == "" {
+func (a *app) addAgent(d *addAgent) {
+	if !d.ready() {
 		return
 	}
 	ag := agent.Agent{
-		ID:      strings.TrimSpace(d.id),
-		Name:    strings.TrimSpace(d.name),
-		Project: strings.TrimSpace(d.project),
-		Global:  strings.TrimSpace(d.global),
+		ID:      strings.TrimSpace(d.id.Peek()),
+		Name:    strings.TrimSpace(d.name.Peek()),
+		Project: strings.TrimSpace(d.project.Peek()),
+		Global:  strings.TrimSpace(d.global.Peek()),
 	}
-	d.saving, d.err = true, ""
+	d.saving.Set(true)
+	d.refused.Set("")
 	a.work.Go(func() {
 		err := a.svc.AddAgent(ag)
-		a.post(func() {
-			d.saving = false
+		a.c.Post(func() {
+			d.saving.Set(false)
 			if err != nil {
-				d.err = err.Error()
+				d.refused.Set(err.Error())
 				return
 			}
-			d.open = false
+			if a.agents.adding.Peek() == d {
+				a.agents.adding.Set(nil)
+			}
 			a.reload()
 		})
 	})

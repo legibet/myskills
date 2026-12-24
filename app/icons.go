@@ -21,11 +21,9 @@ func icon(name string) *ui.SVG {
 
 var (
 	iconSkills   = icon("book-open")
-	iconProjects = icon("folder")
 	iconFind     = icon("search")
 	iconAgents   = icon("bot")
 	iconGlobal   = icon("globe")
-	iconProject  = icon("folder")
 	iconFile     = icon("file-text")
 	iconTrash    = icon("trash-2")
 	iconDisable  = icon("x")
@@ -33,7 +31,7 @@ var (
 	iconRefresh  = icon("refresh-cw")
 	iconExternal = icon("external-link")
 	iconWarning  = icon("triangle-alert")
-	iconFolder   = icon("folder-open")
-	iconLink     = icon("link")
+	iconFolder   = icon("folder")
+	iconReveal   = icon("folder-open")
 	iconChevrons = icon("chevrons-up-down")
 )

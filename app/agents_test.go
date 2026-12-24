@@ -53,15 +53,17 @@ func TestAddAndRemoveAgent(t *testing.T) {
 	h.tt.Key(0, ui.KeyTab)
 	h.typeText("/abs/skills")
 	h.click("Add")
-	if !h.a.agents.add.open || h.a.agents.add.err == "" {
+	if d := h.a.agents.adding.Peek(); d == nil || d.refused.Peek() == "" {
 		t.Fatal("an invalid agent was not refused in the dialog")
 	}
 	h.want("must be relative to the project root")
 
-	h.a.agents.add.project = ".grok/skills"
+	h.click("Project directory")
+	h.tt.Key(ui.Cmd, ui.KeyA)
+	h.typeText(".grok/skills")
 	h.click("Add")
-	if h.a.agents.add.open {
-		t.Fatalf("dialog still open: %s", h.a.agents.add.err)
+	if d := h.a.agents.adding.Peek(); d != nil {
+		t.Fatalf("dialog still open: %s", d.refused.Peek())
 	}
 	agents, _ := h.svc.Agents()
 	ag, ok := agent.Find(agents, "grok")

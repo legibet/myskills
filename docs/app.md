@@ -4,18 +4,20 @@
 
 ## Code
 
-- mygo is pinned at the version in `go.mod`. Read its source in the module cache (`ui/api_gen.go`, `website/docs-demo`) rather than guessing an API.
-- The view is immediate mode. The app keeps its state, `ui.ListState`s and `ui.Handle`s; it never keeps `ui.Element`s.
-- Work runs in goroutines and comes back to the main thread through `a.post`.
-- One file per page; `placements.go` holds the placement rows that Skills and Projects both show. The look (colors, sizes, spacing) is defined once in `app/style.go`.
-- Tests drive the window headless with `ui.Tester` over the real core in a temp home (clicks, menus, alerts, typing), running the work the app posts to the main thread in order; skills.sh is an `httptest` server. `go tool mygo vet ./app` checks the native UI lifetimes.
+- mygo is pinned at the version in `go.mod`. Read its docs and source in the module cache (`docs/ui`, `ui`, `style`) rather than guessing an API.
+- The view is retained: a view function runs once, and what it makes follows the signals its bindings read. State lives in signals of the model (`app` in `app.go`, and a struct per page), which only handlers and work posted to the main thread write.
+- A read of the library and the places (`data.go`) is a value that never changes; the next read replaces it. Rows and sections are memos derived from it and compared by value (`derive`), so a read that changed nothing remakes nothing, and one that did remakes only what shows the change. Placement rows stay while their placement changes (`ui.ForStore`), so an open agents popover does too.
+- The four pages are made once and stay, hidden while another shows, so each keeps its scroll offsets and its selection. A router would make them anew.
+- Work runs in goroutines and comes back to the main thread through `a.c.Post`. A change goes through `start`, which marks what it works on busy until the read after it.
+- `window.go` is the window around the pages and `app.go` the model and its work; then one file per page, and `placements.go` for the placement rows that Skills and Projects both show. The look (themes, type scale, controls) is defined once in `style.go`.
+- Tests drive the window headless with `ui.Tester` over the real core in a temp home (clicks, menus, alerts, typing); skills.sh is an `httptest` server. Each also fails on what the tester reports of misused signals (read outside a binding, written by one, effects that follow none). `go tool mygo vet ./app` checks the same statically.
 
 ## Window
 
-- One window: a sidebar with Skills, Projects, Find and Agents beside the page; `⌘1`–`⌘4` choose a page and `⌘F` focuses its search field and selects its query, so typing replaces it. On macOS the title bar is hidden and the window controls sit over the sidebar, which shows the sidebar material.
+- One window: a sidebar with Skills, Projects, Find and Agents beside the page; `⌘1`–`⌘4` choose a page and `⌘F` focuses its search field and selects its query, so typing replaces it. Opening a page gives the keyboard to its list, or to Find's field. On macOS the title bar is hidden and the window controls sit over the sidebar, which shows the sidebar material.
 - Skills' sidebar badge counts the updates the last check found; Projects' counts the places that need attention (outdated or modified copies, broken links).
-- A page is a list beside a detail; Agents is one column. The list's bar, as tall as the title bar, names the page with a count line and holds the page's actions. The detail's bar holds the actions on what it shows: icon buttons with tooltips, then the primary action. Groups of rows are cards with hairline separators, and menus are native.
-- The list's selection is the accent while the list has the keyboard, and gray otherwise, in place of a focus ring. In an inactive window, the accent of selections, the primary action and the chosen page's icon fades to gray, as in native apps.
+- A page is a list beside a detail, with a divider that drags; Agents is one column. The list's bar, as tall as the title bar, names the page with a count line and holds the page's actions. The detail's bar holds the actions on what it shows: icon buttons with tooltips, then the primary action. Groups of rows are cards with hairline separators, and menus are native.
+- The list's selection is the accent while the list has the keyboard, and gray otherwise, in place of a focus ring; the app draws it, since mygo's own turns a dark gray in an inactive window. In an inactive window every accent fades to gray, as in native apps.
 - Light and dark mode, and the accent, follow the system. Text sizes are steps from the system's body size times the desktop's text scale (GNOME's and Windows's text size), and controls and rows grow with their text.
 - A path too long for its line is cut in the middle, so that its start and its end, which name the folder, both show. Descriptions are cut at their end.
 
@@ -36,8 +38,8 @@ The pages show what is read in the background: the library, the places (global, 
 
 A skill's `Enabled in` and a place's skill list on Projects share one row:
 
-- The place (or, on Projects, the skill), the state (`Outdated` with `Refresh`, `Modified`), a mode menu (`Link`, `Copy`; `Mixed` shows as is), an agents popover with a check box per agent skill directory (agents sharing one are one item), and `Disable in <place>`. The controls wrap under the place when the pane is narrow.
-- Global without the skill shows `Not enabled` and `Enable`, which links it for the default agents.
+- The place (or, on Projects, the skill) with its state (`Outdated`, `Modified`) after the name, then `Refresh` for outdated copies, a mode menu (`Link`, `Copy`; `Mixed` shows as is), an agents popover with a check box per agent skill directory (agents sharing one are one item), and `Disable in <place>`. The controls wrap under the place when the pane is narrow.
+- Global without the skill shows `Enable`, which links it for the default agents.
 - An action that deletes copies (disabling, switching to links, unchecking an agent) asks first, naming them; for modified copies it says their changes are lost.
 
 ## Projects

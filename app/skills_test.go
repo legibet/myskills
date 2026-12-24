@@ -17,8 +17,8 @@ func TestEmptyLibrary(t *testing.T) {
 	h := newHarness(t).start()
 	h.want("Your library is empty", "Find Skills")
 	h.click("Find Skills")
-	if h.a.page != pageFind {
-		t.Errorf("page = %q, want find", h.a.page)
+	if h.a.page.Peek() != pageFind {
+		t.Errorf("page = %q, want find", h.a.page.Peek())
 	}
 }
 
@@ -67,8 +67,8 @@ func TestChooseHomeFolderIsRefused(t *testing.T) {
 	h.folder = h.home
 	h.choose("Enable in Project…", "Choose Folder…")
 	h.wantAlert("Can't enable skills in ~")
-	if !strings.Contains(h.a.alerts[0].message, "home directory") {
-		t.Errorf("message = %q", h.a.alerts[0].message)
+	if !strings.Contains(h.alert().message, "home directory") {
+		t.Errorf("message = %q", h.alert().message)
 	}
 }
 
@@ -84,8 +84,8 @@ func TestFilterAndSearch(t *testing.T) {
 	h.want("review")
 	h.wantNo("tdd")
 	h.click("All")
-	h.a.skills.query = "td"
-	h.settle()
+	h.tt.Key(ui.Cmd, ui.KeyF)
+	h.typeText("td")
 	h.want("tdd")
 	h.wantNo("review")
 
@@ -128,7 +128,7 @@ func TestDisableModifiedCopyDiscards(t *testing.T) {
 
 	h.click("Disable in web")
 	h.wantAlert("Disable review in web?")
-	if msg, want := h.a.alerts[0].message, "This deletes the copied files:\n"+core.Tilde(modified)+" (local changes will be lost)\n"+core.Tilde(kept); msg != want {
+	if msg, want := h.alert().message, "This deletes the copied files:\n"+core.Tilde(modified)+" (local changes will be lost)\n"+core.Tilde(kept); msg != want {
 		t.Errorf("message = %q, want %q", msg, want)
 	}
 	h.confirm("Disable review in web?")
@@ -204,6 +204,48 @@ func TestUpdateRefreshesCopies(t *testing.T) {
 	h.wantNo("Update All")
 }
 
+// A check that finds a skill unchanged at a new commit records it, and the
+// next update still applies.
+func TestUpdateAfterVerifiedCommit(t *testing.T) {
+	h := newHarness(t)
+	h.add(h.repo("pack", map[string]string{"review": "skills/review"}))
+	h.start()
+	writeFile(t, h.path("pack", "README.md"), "unrelated")
+	commitAll(t, h.path("pack"))
+	h.click("Check for Updates")
+	writeSkill(t, h.path("pack", "skills", "review"), "review", "Use review.", "The new body.")
+	commitAll(t, h.path("pack"))
+	h.click("Check for Updates")
+	h.click("Update All")
+	if got := h.alert(); got.title != "" {
+		t.Fatalf("alert %q: %s", got.title, got.message)
+	}
+	h.want("The new body.")
+}
+
+// Quitting removes the checkouts of a check that finished after the window
+// closed, when nothing posted to it runs.
+func TestQuitRemovesUpdateCheckouts(t *testing.T) {
+	h := newHarness(t)
+	t.Setenv("TMPDIR", h.path())
+	t.Setenv("TMP", h.path())
+	h.add(h.repo("pack", map[string]string{"review": "skills/review"}))
+	writeSkill(t, h.path("pack", "skills", "review"), "review", "Use review.", "The new body.")
+	commitAll(t, h.path("pack"))
+	h.start()
+	if err := h.tt.Click("Check for Updates"); err != nil {
+		t.Fatal(err)
+	}
+	h.a.work.Wait()
+	if left, _ := filepath.Glob(h.path("myskills-update-*")); len(left) == 0 {
+		t.Fatal("the check made no checkout")
+	}
+	h.a.close()
+	if left, _ := filepath.Glob(h.path("myskills-update-*")); len(left) != 0 {
+		t.Errorf("left behind: %v", left)
+	}
+}
+
 func TestNoUpdateForCurrentCopies(t *testing.T) {
 	h := newHarness(t)
 	dir := h.path("linked")
@@ -234,7 +276,7 @@ func TestUpdateAll(t *testing.T) {
 			t.Errorf("%s not updated: %s", name, body)
 		}
 	}
-	if h.a.updates.u != nil || h.a.updates.available() != 0 {
+	if h.a.updates.checkouts.Load() != nil || h.a.updates.available() != 0 {
 		t.Error("the check is kept after updating all")
 	}
 }
@@ -250,7 +292,7 @@ func TestRemoveFromLibrary(t *testing.T) {
 
 	h.click("Remove from Library…")
 	h.wantAlert("Remove review from the library?")
-	if msg := h.a.alerts[0].message; !strings.Contains(msg, "Enabled in Global") {
+	if msg := h.alert().message; !strings.Contains(msg, "Enabled in Global") {
 		t.Errorf("message = %q", msg)
 	}
 	h.confirm("Remove review from the library?")
@@ -279,21 +321,21 @@ func TestUpdateAllSkipsLocalChanges(t *testing.T) {
 	h.click("Check for Updates")
 	h.click("Update All")
 	h.wantAlert("Some updates were skipped")
-	if msg := h.a.alerts[0].message; !strings.Contains(msg, "tdd has local changes in the library") {
+	if msg := h.alert().message; !strings.Contains(msg, "tdd has local changes in the library") {
 		t.Errorf("message = %q", msg)
 	}
 	h.confirm("Some updates were skipped")
 	// review is updated; tdd still offers its update, which asks first.
-	if h.a.updates.u != nil {
+	if h.a.updates.checkouts.Load() != nil {
 		t.Error("the check's checkouts are kept")
 	}
-	if _, ok := h.a.updates.checks[h.skill("review").Path]; ok {
+	if _, ok := h.a.updates.checks.Peek()[h.skill("review").Path]; ok {
 		t.Error("review still has its check")
 	}
 	h.click("tdd")
 	h.click("Update tdd")
 	h.wantAlert("Discard local changes?")
-	if msg := h.a.alerts[0].message; msg != "Your changes to tdd in the library are replaced by the update." {
+	if msg := h.alert().message; msg != "Your changes to tdd in the library are replaced by the update." {
 		t.Errorf("message = %q", msg)
 	}
 	h.confirm("Discard local changes?")
@@ -314,13 +356,35 @@ func TestRefreshModifiedCopyAsks(t *testing.T) {
 
 	h.click("Refresh")
 	h.wantAlert("Discard local changes?")
-	if msg := h.a.alerts[0].message; msg != "These copies have local changes that will be lost:\n"+core.Tilde(copied) {
+	if msg := h.alert().message; msg != "These copies have local changes that will be lost:\n"+core.Tilde(copied) {
 		t.Errorf("message = %q", msg)
 	}
 	h.confirm("Discard local changes?")
 	if _, err := os.Stat(filepath.Join(copied, "notes.md")); !os.IsNotExist(err) {
 		t.Errorf("the local change stayed: %v", err)
 	}
+}
+
+// The arrows move in the list of the page shown, from the start and after
+// going to another page and back, which keeps the skill chosen.
+func TestPagesTakeTheKeyboard(t *testing.T) {
+	h := newHarness(t)
+	h.add(h.repo("pack", map[string]string{"pdf": "skills/pdf", "review": "skills/review", "tdd": "skills/tdd"}))
+	h.start()
+	down := func(want string) {
+		t.Helper()
+		h.tt.Key(0, ui.KeyDown)
+		h.settle()
+		if got := h.a.skills.path.Peek(); got != want {
+			t.Fatalf("chosen %q, want %q", got, want)
+		}
+	}
+	down("review")
+	h.tt.Key(ui.Cmd, ui.Key4)
+	h.settle()
+	h.tt.Key(ui.Cmd, ui.Key1)
+	h.settle()
+	down("tdd")
 }
 
 // The chosen row is in the accent while the list has the keyboard in the

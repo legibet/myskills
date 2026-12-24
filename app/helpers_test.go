@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -18,8 +17,7 @@ import (
 	"github.com/legibet/myskills/internal/source"
 )
 
-// harness is the app over an isolated home, drawn headless. Work the app
-// posts to the main thread is queued, and settle runs it.
+// harness is the app over an isolated home, drawn headless.
 type harness struct {
 	t    *testing.T
 	tmp  string // resolved temp dir holding home, repositories and projects
@@ -27,9 +25,6 @@ type harness struct {
 	svc  *core.Service
 	a    *app
 	tt   *ui.Tester
-
-	mu    sync.Mutex
-	queue []func()
 
 	folder   string // what choosing a folder returns
 	revealed []string
@@ -71,40 +66,62 @@ func (h *harness) start() *harness {
 		reveal:       func(path string) { h.revealed = append(h.revealed, path) },
 		open:         func(path string) { h.opened = append(h.opened, path) },
 	}
-	h.a = newApp(h.svc, desk, h.post)
-	h.a.reload()
-	h.t.Cleanup(h.a.close)
+	h.a = newApp(h.svc, desk)
 	h.tt = ui.NewTester(h.a.view, 1200, 800)
+	h.t.Cleanup(func() {
+		h.a.close()
+		for what, found := range map[string][]string{
+			"signals read outside a binding": h.tt.Untracked(),
+			"effects that follow no signal":  h.tt.StaticEffects(),
+			"signals written by a binding":   h.tt.OwnedWrites(),
+			"stores written in place":        h.tt.StoreWrites(),
+			"memos used once disposed":       h.tt.DisposedMemos(),
+		} {
+			if len(found) > 0 {
+				h.t.Errorf("%s: %q", what, found)
+			}
+		}
+		h.tt.Close()
+	})
 	h.settle()
 	return h
 }
 
-func (h *harness) post(fn func()) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	h.queue = append(h.queue, fn)
+// working says what the app still works on, "" when nothing.
+func (h *harness) working() string {
+	switch {
+	case h.a.reading:
+		return "reading"
+	case h.a.busy.PeekLen() > 0:
+		return "busy"
+	case h.a.updates.checking.Peek().total > 0:
+		return "checking for updates"
+	case h.a.find.found.Peek().work != idle:
+		return "finding"
+	case h.tt.HasText("Loading SKILL.md…"):
+		return "loading a preview"
+	case h.tt.FrameRequested():
+		return "drawing"
+	}
+	if d := h.a.agents.adding.Peek(); d != nil && d.saving.Peek() {
+		return "adding an agent"
+	}
+	return ""
 }
 
-// settle runs what the app posts and draws frames until the work in flight
-// is done and nothing is posted for a while.
+// settle draws frames, which run what the app posts, until the work in
+// flight is done and stays so for a while.
 func (h *harness) settle() {
 	h.t.Helper()
 	deadline := time.Now().Add(20 * time.Second)
 	quiet := 0
 	for quiet < 3 {
 		if time.Now().After(deadline) {
-			h.t.Fatalf("the app is still working: loading %v, busy %v, checking %v, previewing %q, frame pending %v", h.a.loading, h.a.busy, h.a.updates.checking, h.a.find.previewing, h.tt.FramePending())
-		}
-		h.mu.Lock()
-		queue := h.queue
-		h.queue = nil
-		h.mu.Unlock()
-		for _, fn := range queue {
-			fn()
+			h.t.Fatalf("the app is still %s", h.working())
 		}
 		h.tt.Frame()
 		h.tt.Advance(50 * time.Millisecond) // the tester's clock: animations and timers move with it
-		if len(queue) == 0 && !h.a.loading && len(h.a.busy) == 0 && !h.a.agents.add.saving && !h.a.updates.checking && h.a.find.due.IsZero() && h.a.find.previewing == "" && !h.tt.FramePending() {
+		if h.working() == "" {
 			quiet++
 		} else {
 			quiet = 0
@@ -160,12 +177,12 @@ func (h *harness) wantNo(texts ...string) {
 	}
 }
 
-// alert returns the title of the alert shown, "" when none is.
-func (h *harness) alert() string {
-	if len(h.a.alerts) == 0 {
-		return ""
+// alert returns the alert shown, an empty one when none is.
+func (h *harness) alert() alert {
+	if al := h.a.alert.Peek(); al != nil {
+		return *al
 	}
-	return h.a.alerts[0].title
+	return alert{}
 }
 
 // confirm presses Enter on the alert titled title, which clicks its last
@@ -187,12 +204,8 @@ func (h *harness) dismiss(title string) {
 
 func (h *harness) wantAlert(title string) {
 	h.t.Helper()
-	if got := h.alert(); got != title {
-		msg := ""
-		if got != "" {
-			msg = h.a.alerts[0].message
-		}
-		h.t.Fatalf("alert = %q (%s), want %q", got, msg, title)
+	if got := h.alert(); got.title != title {
+		h.t.Fatalf("alert = %q (%s), want %q", got.title, got.message, title)
 	}
 }
 
