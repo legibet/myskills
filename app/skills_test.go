@@ -85,13 +85,15 @@ func TestFilterAndSearch(t *testing.T) {
 	h.wantNo("tdd")
 	h.click("All")
 	h.tt.Key(ui.Cmd, ui.KeyF)
-	h.typeText("td")
+	// The descriptions' words: the search covers the source too, whose temp
+	// path has random letters but no spaces.
+	h.typeText("use td")
 	h.want("tdd")
 	h.wantNo("review")
 
 	// ⌘F selects the query, so typing replaces it.
 	h.tt.Key(ui.Cmd, ui.KeyF)
-	h.typeText("rev")
+	h.typeText("use rev")
 	h.want("review")
 	h.wantNo("tdd")
 }
