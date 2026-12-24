@@ -55,7 +55,14 @@ jobs:
       - name: Install NSIS, for the Windows installers
         if: matrix.name == 'Windows'
         run: sudo apt-get update && sudo apt-get install -y nsis
-      - run: go tool mygo build -platform "${{ matrix.platform }}" app
+      - name: Build the app and its signed updates
+        env:
+          GH_TOKEN: ${{ github.token }} # to find the releases that delta updates start from
+          MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
+        run: |
+          # Without the key mygo only warns, and installed apps would find no update.
+          : "${MYGO_UPDATER_PRIVATE_KEY:?the secret is not set}"
+          go tool mygo build -platform "${{ matrix.platform }}" app
       - uses: actions/upload-artifact@v7
         with:
           name: app-${{ matrix.name }}
@@ -65,6 +72,9 @@ jobs:
             dist/app/*/*.deb
             dist/app/*/*-setup-*.exe
             dist/app/*/install.sh
+            dist/app/*/install.ps1
+            dist/app/*/*.delta
+            dist/app/*/update-*.json
           if-no-files-found: error
 
   release:
@@ -89,23 +99,18 @@ jobs:
         with:
           pattern: app-*
           merge-multiple: true
-          path: dist/app
-      # The app's files get names without its version, like the CLI's.
-      - name: Name the app's files
-        working-directory: dist
+          path: dist
+      # The app's files keep mygo's names, which the update manifests and
+      # install.ps1 look for; install.ps1 reads SHA256SUMS too. Each target
+      # has the same install scripts.
+      - name: Collect the files
         run: |
-          cp app/darwin-universal/*.dmg MySkills.dmg
-          for arch in amd64 arm64; do
-            cp app/linux-$arch/*.tar.gz MySkills-linux-$arch.tar.gz
-            cp app/linux-$arch/*.deb MySkills-linux-$arch.deb
-            cp app/windows-$arch/*-setup-*.exe MySkills-setup-$arch.exe
-          done
-          cp app/linux-amd64/install.sh MySkills-install.sh
-          sha256sum *.tar.gz *.zip *.dmg *.deb *.exe MySkills-install.sh > checksums.txt
+          mkdir assets
+          find dist -type f -exec mv {} assets \;
+          cd assets
+          sha256sum -- * > ../SHA256SUMS
+          mv ../SHA256SUMS .
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
-        working-directory: dist
-        run: |
-          gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --notes-from-tag \
-            *.tar.gz *.zip *.dmg *.deb *.exe MySkills-install.sh checksums.txt
+        run: gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --notes-from-tag assets/*

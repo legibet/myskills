@@ -6,11 +6,17 @@
   "copyright": "Copyright © 2026 legibet",
   "icon": "icon/icon.png",
   "out": "../dist/app",
+  "updates": {
+    "github": "legibet/myskills",
+    "publicKey": "hL+F1mZnCzX9bfBBa17LG8xUJ5/+J2qLl3k0iBgNFDc=",
+    "changelog": "../CHANGELOG.md"
+  },
   "macos": {
     "icon": "icon/AppIcon.icon"
   },
   "linux": {
     "comment": "Manage agent skills across your projects",
-    "webview": false
+    "webview": false,
+    "formats": ["deb"]
   }
 }

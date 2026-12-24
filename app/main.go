@@ -2,15 +2,20 @@
 package main
 
 import (
+	_ "embed"
 	"fmt"
 	"os"
 	"runtime"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/plugins/updater"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/legibet/myskills/internal/core"
 )
+
+//go:embed icon/icon.png
+var appIcon []byte
 
 func main() {
 	svc, err := core.Open()
@@ -18,6 +23,8 @@ func main() {
 		fmt.Fprintln(os.Stderr, "myskills:", err)
 		os.Exit(1)
 	}
+	// The updates of the app itself; those of the skills are core's.
+	mygo.Use(updater.New(updater.Options{Language: "en", Icon: appIcon}))
 	var win *mygo.Window
 	a := newApp(svc, desktop{
 		chooseFolder: func(title string) string {
@@ -31,12 +38,7 @@ func main() {
 		open:   func(path string) { _ = mygo.Shell.OpenPath(path) },
 	})
 	mygo.App.WhenReady(func() {
-		mygo.App.SetMenu(mygo.NewMenu([]*mygo.MenuItem{
-			{Role: mygo.RoleAppMenu},
-			{Role: mygo.RoleFileMenu}, // Close on macOS, Quit elsewhere
-			{Role: mygo.RoleEditMenu},
-			{Role: mygo.RoleWindowMenu},
-		}))
+		mygo.App.SetMenu(menu())
 		opts := mygo.WindowOptions{
 			Title:           "MySkills",
 			Width:           1120,
@@ -63,4 +65,30 @@ func main() {
 		fmt.Fprintln(os.Stderr, "myskills:", err)
 		os.Exit(1)
 	}
+}
+
+// menu is the menu bar. Windows and Linux have no app menu, so Help has the
+// check for updates there.
+func menu() *mygo.Menu {
+	items := []*mygo.MenuItem{
+		{Role: mygo.RoleAppMenu, Submenu: []*mygo.MenuItem{
+			{Role: mygo.RoleAbout},
+			updater.MenuItem(),
+			mygo.Separator(),
+			{Role: mygo.RoleServices},
+			mygo.Separator(),
+			{Role: mygo.RoleHide},
+			{Role: mygo.RoleHideOthers},
+			{Role: mygo.RoleUnhide},
+			mygo.Separator(),
+			{Role: mygo.RoleQuit},
+		}},
+		{Role: mygo.RoleFileMenu}, // Close on macOS, Quit elsewhere
+		{Role: mygo.RoleEditMenu},
+		{Role: mygo.RoleWindowMenu},
+	}
+	if runtime.GOOS != "darwin" {
+		items = append(items, &mygo.MenuItem{Label: "Help", Submenu: []*mygo.MenuItem{updater.MenuItem()}})
+	}
+	return mygo.NewMenu(items)
 }

@@ -15,33 +15,41 @@ The desktop app is built with [MyGo](https://github.com/egoist/mygo).
 
 ## Install
 
-Download the desktop app or the command line tool from the [latest release](https://github.com/legibet/myskills/releases/latest).
-
 ### Desktop app
 
-**macOS**: Download [`MySkills.dmg`](https://github.com/legibet/myskills/releases/latest/download/MySkills.dmg) and drag MySkills to Applications. The app is not notarized, so clear the quarantine attribute before opening it:
+**macOS and Linux**:
 
 ```sh
-xattr -dr com.apple.quarantine /Applications/MySkills.app
+curl -fsSL https://github.com/legibet/myskills/releases/latest/download/install.sh | sh
 ```
 
-**Linux**: Download and install `MySkills-linux-<arch>.deb`:
+**Windows** (PowerShell):
 
-```sh
-sudo apt install ./MySkills-linux-amd64.deb
+```powershell
+irm https://github.com/legibet/myskills/releases/latest/download/install.ps1 | iex
 ```
 
-To install for your user without root, download `MySkills-linux-<arch>.tar.gz` and `MySkills-install.sh`, then run:
+This installs the latest version for your user, without root or administrator rights. The app then checks for updates once a day and installs them when you agree. On Linux it needs GTK 4.14 or later, as in Ubuntu 24.04 and Debian 13.
 
-```sh
-sh MySkills-install.sh MySkills-linux-amd64.tar.gz
-```
+<details>
+<summary>Install by hand</summary>
 
-**Windows**: Download and run `MySkills-setup-<arch>.exe`. The installer is not signed, so if SmartScreen blocks it, click **More info**, then **Run anyway**.
+Download the file for your system from the [latest release](https://github.com/legibet/myskills/releases/latest).
+
+- **macOS**: Open `myskills-<version>.dmg` and drag MySkills to Applications. The app is not notarized, so clear the quarantine attribute before opening it:
+
+  ```sh
+  xattr -dr com.apple.quarantine /Applications/MySkills.app
+  ```
+
+- **Windows**: Run `myskills-setup-<version>-<arch>.exe`. The installer is not signed, so if SmartScreen blocks it, click **More info**, then **Run anyway**.
+- **Debian and Ubuntu**: Run `sudo apt install ./myskills_<version>_<arch>.deb`. The app doesn't update itself when installed this way; install the next version's package instead.
+
+</details>
 
 ### Command line
 
-Download the archive for your platform and put `myskills` on your `PATH`:
+The `myskills` command is separate from the desktop app. Download the archive for your platform and put `myskills` on your `PATH`:
 
 ```sh
 curl -fsSL https://github.com/legibet/myskills/releases/latest/download/myskills_darwin_arm64.tar.gz | tar -xz myskills
