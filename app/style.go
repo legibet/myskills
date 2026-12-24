@@ -263,36 +263,28 @@ func waiting(label string) {
 var (
 	listStyle    = s.Of(grow, s.Padding(0, 10, 10, 10), s.Gap(1))
 	listRowStyle = s.Of(s.MinHeight(48), s.Justify(s.Center), s.Padding(6, 10), s.Gap(3), s.Radius(7))
+	// rowHover is the hover of what can be chosen, lighter than the choice.
+	rowHover = s.Hover(s.Background(s.Palette.Surface))
 )
 
-// pageList is the look of a page's list: listRow draws the row chosen, whose
-// color shows the focus in place of a ring.
+// pageList is the look of a page's list, whose rows are listRow's. Tab rings
+// it, inside its edge, as what is around it clips.
 func pageList[T any, K comparable](l *ui.ListElement[T, K], label string) *ui.ListElement[T, K] {
-	l.SelectionColor(s.Transparent).Label(label).Style(listStyle).FocusRing(false)
+	l.SelectionColor(s.Transparent).Label(label).Style(listStyle).FocusRingOffset(-2)
 	return l
 }
 
-// listRow is a row of a page's list. The one chosen is in the accent while
-// the list has the keyboard in the active window, and gray otherwise: the
-// list's own color for it would be a dark gray in an inactive window.
+// listRow is a row of a page's list. The one chosen is gray, as the
+// sidebar's page is, whether or not the list has the keyboard. The row draws
+// it, since the list's own color for it would give way to the hover's.
 func listRow(r ui.ListRow, content func()) {
-	ui.Column().Style(listRowStyle, s.When(r.Selected, s.Background(s.Palette.SurfacePressed)),
-		onAccent(r, s.Background(s.Palette.Accent), s.TextColor(s.Palette.AccentText))).Children(content)
+	ui.Column().Style(listRowStyle, s.Dynamic(func() s.Attr {
+		if r.Selected() {
+			return s.Background(s.Palette.SurfacePressed)
+		}
+		return rowHover
+	})).Children(content)
 }
 
-// rowDetail is the second line of a list's row, in the first's color
-// thinned on the accent.
-func rowDetail(text string, r ui.ListRow) ui.Element {
-	return ui.Text(text).Style(small, oneLine, onAccent(r, s.TextColor(s.Palette.AccentText.Alpha(0.8))))
-}
-
-// rowTag is a tag in a list's row.
-func rowTag(text string, color s.Color, r ui.ListRow) ui.Element {
-	return tag(text, color).Style(onAccent(r, tint(s.Palette.AccentText)))
-}
-
-// onAccent is attrs while a list's row shows on the accent.
-func onAccent(r ui.ListRow, attrs ...s.Attr) s.Attr {
-	active := ui.Current().WindowActive()
-	return s.When(func() bool { return r.Focused() && active.Get() }, attrs...)
-}
+// rowDetail is the second line of a list's row.
+func rowDetail(text string) ui.Element { return ui.Text(text).Style(small, oneLine) }

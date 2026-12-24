@@ -142,10 +142,10 @@ func (a *app) skillsView() {
 				ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
 					ui.RichText(func() { nameAndDir(sk.name, sk.dir) }).Style(oneLine, s.Grow(1), s.Shrink(1))
 					for _, b := range sk.badges {
-						rowTag(b.text, b.color, r)
+						tag(b.text, b.color)
 					}
 				})
-				rowDetail(sk.detail, r).TruncateMiddle()
+				rowDetail(sk.detail).TruncateMiddle()
 			})
 		}).Select(p.path).RowLabel(func(r skillRow) string { return r.name })
 		pageList(p.list, "Skills").Children(func() {

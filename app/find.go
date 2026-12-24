@@ -251,11 +251,11 @@ func (a *app) findRowView(row findRow, r ui.ListRow) {
 		ui.Text(row.name).Style(strong, oneLine)
 		switch c := row.cand; {
 		case row.remote():
-			rowDetail(row.res.Source+" · "+installs(row.res.Installs), r).TruncateMiddle()
+			rowDetail(row.res.Source + " · " + installs(row.res.Installs)).TruncateMiddle()
 		case c.Description != "":
-			rowDetail(c.Description, r)
+			rowDetail(c.Description)
 		default:
-			rowDetail(cmp.Or(c.RelPath, filepath.Base(c.Dir)), r).TruncateMiddle()
+			rowDetail(cmp.Or(c.RelPath, filepath.Base(c.Dir))).TruncateMiddle()
 		}
 	}
 	listRow(r, func() {
@@ -263,10 +263,10 @@ func (a *app) findRowView(row findRow, r ui.ListRow) {
 			ui.Column().Style(grow, s.Gap(3)).Children(text)
 			ui.Show(a.showsWork(row.key), func() { toolSpinner("Adding") }, func() {
 				if row.state != "" {
-					rowTag(row.state, stateColor(row.state), r)
+					tag(row.state, stateColor(row.state))
 					return
 				}
-				button("Add").Label("Add "+row.name).Style(smallPush, onAccent(r, s.Background(s.Palette.AccentText.Alpha(0.2)))).
+				button("Add").Label("Add " + row.name).Style(smallPush).
 					Disabled(a.stale).OnClick(func() { a.add(row) })
 			})
 		})

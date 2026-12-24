@@ -387,40 +387,83 @@ func TestPagesTakeTheKeyboard(t *testing.T) {
 	down("tdd")
 }
 
-// The chosen row is in the accent while the list has the keyboard in the
-// active window, and the same gray otherwise.
-func TestListSelectionShowsFocus(t *testing.T) {
+// fill is the color that the row or the sidebar's page in r is filled with,
+// at its end, where it has no text.
+func (h *harness) fill(r ui.Rect) color.RGBA {
+	return h.tt.Image().At(int(r.X+r.W)-4, int(r.Y+r.H/2)).(color.RGBA)
+}
+
+// rect is where text shows.
+func (h *harness) rect(text string) ui.Rect {
+	h.t.Helper()
+	r, ok := h.tt.Find(text)
+	if !ok {
+		h.t.Fatalf("%s is not shown", text)
+	}
+	return r
+}
+
+// The chosen row is the same gray wherever the keyboard is, and under the
+// pointer, whose hover is lighter on the others.
+func TestListRowColors(t *testing.T) {
 	h := newHarness(t)
 	h.add(h.repo("pack", map[string]string{"review": "skills/review", "tdd": "skills/tdd"}))
 	h.start()
-	h.click("tdd")
-	// The row's fill, inside its left edge.
-	fill := func() color.RGBA {
-		r, ok := h.tt.Find("tdd")
-		if !ok {
-			t.Fatal("tdd is not shown")
+	hover := func(text string) {
+		if err := h.tt.Hover(text); err != nil {
+			t.Fatal(err)
 		}
-		return h.tt.Image().At(int(r.X)+4, int(r.Y+r.H/2)).(color.RGBA)
+		h.settle()
 	}
-	isAccent := func(c color.RGBA) bool { return max(c.R, c.G, c.B)-min(c.R, c.G, c.B) > 60 }
-	if !isAccent(fill()) {
-		t.Error("the chosen row is gray while the list has the keyboard")
-	}
-
-	h.tt.Key(ui.Cmd, ui.KeyF)
-	h.settle()
-	gray := fill()
-	if isAccent(gray) {
-		t.Error("the chosen row is in the accent while the search field has the keyboard")
-	}
-
-	h.tt.SetWindowActive(false)
-	h.settle()
-	if got := fill(); got != gray {
-		t.Errorf("the chosen row is %v in an inactive window, want the gray %v", got, gray)
-	}
+	row := h.rect("tdd")
+	plain := h.fill(row)
+	hover("tdd")
+	hovered := h.fill(row)
 	h.click("tdd")
-	if got := fill(); got != gray {
-		t.Errorf("the chosen row of the focused list is %v in an inactive window, want the gray %v", got, gray)
+	chosen := h.fill(row)
+	if chosen.R != chosen.G || chosen.R >= hovered.R || hovered.R >= plain.R {
+		t.Errorf("a row is %v, %v under the pointer and %v chosen, want ever darker grays", plain, hovered, chosen)
+	}
+	for _, step := range []struct {
+		name string
+		do   func()
+	}{
+		{"without the pointer", func() { hover("Search") }},
+		{"with the keyboard in the search field", func() { h.tt.Key(ui.Cmd, ui.KeyF) }},
+		{"in an inactive window", func() { h.tt.SetWindowActive(false) }},
+	} {
+		step.do()
+		h.settle()
+		if got := h.fill(row); got != chosen {
+			t.Errorf("the chosen row is %v %s, want %v", got, step.name, chosen)
+		}
+	}
+}
+
+// A page opens as the pointer goes down, and neither the page left nor the one
+// opened shows in the accent meanwhile.
+func TestSidebarPress(t *testing.T) {
+	h := newHarness(t).start()
+	agents, find := h.rect("Agents"), h.rect("Find")
+	plain := h.fill(agents)
+	h.click("Agents")
+	chosen := h.fill(agents)
+	if chosen == plain {
+		t.Fatal("the page chosen is not filled")
+	}
+	at := ui.Point{X: find.X + find.W/2, Y: find.Y + find.H/2}
+	h.tt.Press(at, 0)
+	h.settle()
+	if page := h.a.page.Peek(); page != pageFind {
+		t.Errorf("the page is %s while Find is pressed", page)
+	}
+	if left, opened := h.fill(agents), h.fill(find); left != plain || opened != chosen {
+		t.Errorf("while Find is pressed, Agents is %v and Find %v, want %v and %v", left, opened, plain, chosen)
+	}
+	h.tt.Release(at)
+	h.settle()
+	h.tt.Type("tdd")
+	if got := h.a.find.query.Peek(); got != "tdd" {
+		t.Errorf("Find's field holds %q after typing, want the keyboard in it", got)
 	}
 }

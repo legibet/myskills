@@ -70,10 +70,10 @@ func (a *app) projectsView() {
 				ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
 					ui.Text(p.name).Style(strong, oneLine, s.Grow(1), s.Shrink(1))
 					if n := p.attention; n > 0 {
-						rowTag(strconv.Itoa(n), s.Palette.Warning, r).Tooltip(plural(n, "skill needs", "skills need") + " attention")
+						tag(strconv.Itoa(n), s.Palette.Warning).Tooltip(plural(n, "skill needs", "skills need") + " attention")
 					}
 				})
-				rowDetail(p.detail, r).TruncateMiddle()
+				rowDetail(p.detail).TruncateMiddle()
 			})
 		}).Select(p.root).RowLabel(func(r placeRow) string { return r.name })
 		pageList(p.list, "Places")

@@ -87,11 +87,20 @@ func (a *app) focusSearch() {
 
 // sidebar is the pages, under the window controls: Skills counts the
 // updates found, Projects the places that need attention.
+//
+// A page opens as the pointer goes down, and the press leaves the keyboard to
+// the page: a sidebar with the keyboard shows its choice in the accent, which
+// would flash on the page being left until the release.
 func (a *app) sidebar() {
 	ui.Box().Style(s.Height(barHeight), s.NoShrink(true)).DragWindow()
 	ui.Sidebar(a.page, func() {
 		item := func(id string, icon *ui.SVG, label string, count func() int, color s.Color) {
-			ui.SidebarItem(id, icon, label).OnClick(func() { a.open(id) }).Children(func() {
+			it := ui.SidebarItem(id, icon, label).OnClick(func() { a.open(id) }).OnPointer(func(ev ui.PointerEvent) {
+				if ev.Kind == ui.PointerPress && ev.Button == 0 {
+					a.open(id)
+				}
+			})
+			it.Style(s.When(func() bool { return a.page.Get() != id }, rowHover)).Children(func() {
 				ui.Show(func() bool { return count() > 0 }, func() {
 					ui.Text(func() string { return strconv.Itoa(count()) }).Style(captionSize, strong, s.TextColor(color), s.FontFeatures("tnum"))
 				})
@@ -102,7 +111,7 @@ func (a *app) sidebar() {
 		item(pageProjects, iconFolder, "Projects", a.attention, s.Palette.Warning)
 		item(pageFind, iconFind, "Find", none, s.Color{})
 		item(pageAgents, iconAgents, "Agents", none, s.Color{})
-	}).Label("Pages").FocusRing(false).Style(s.Background(s.Transparent), s.Padding(0, 10))
+	}).Label("Pages").KeepFocus().FocusRing(false).Style(s.Background(s.Transparent), s.Padding(0, 10))
 	ui.Box().Style(s.Grow(1)).DragWindow()
 }
 
