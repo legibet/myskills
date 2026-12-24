@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.0
 
 - Desktop app: updates itself. It checks once a day, shows what is new and installs the update when you agree; `Check for Updates…` in the menu checks at once. 0.4.1 and earlier can't, so install this version once with the command in the README.
 - Desktop app: one command installs it on macOS, Linux and Windows.
