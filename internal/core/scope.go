@@ -153,6 +153,18 @@ func (e Enablement) Modified() bool {
 	return slices.ContainsFunc(e.Placements, func(p Placement) bool { return p.Modified })
 }
 
+// Copies returns the copy placements of the enablement, limited to those of
+// agents when agents is not nil.
+func (e Enablement) Copies(agents []string) []Placement {
+	var out []Placement
+	for _, p := range e.Placements {
+		if p.Kind == KindCopy && (agents == nil || slices.ContainsFunc(p.Agents, func(id string) bool { return slices.Contains(agents, id) })) {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
 // Status is everything found in a scope's agent skill directories.
 type Status struct {
 	Scope       Scope

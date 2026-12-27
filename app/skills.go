@@ -522,7 +522,7 @@ func (a *app) update(sk core.Skill) {
 	d := a.data.Peek()
 	var places []core.Scope
 	for _, u := range d.uses(sk.Path) {
-		if len(copiesOf(u.Enablement, nil)) > 0 {
+		if len(u.Enablement.Copies(nil)) > 0 {
 			places = append(places, u.place.scope)
 		}
 	}

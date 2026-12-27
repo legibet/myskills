@@ -183,7 +183,7 @@ func (a *app) disable(p placement, agents []string) {
 	if agents == nil {
 		agents = p.how.Agents()
 	}
-	copies := copiesOf(p.how, agents)
+	copies := p.how.Copies(agents)
 	where := p.skill.Name + " in " + placeName(p.scope)
 	a.confirmCopies(copies, "Disable "+where+"?", "Disable", func(force bool) {
 		a.start(op{key: p.skill.Path, fail: "Couldn't disable " + where, run: func(f bool) outcome {
@@ -197,25 +197,13 @@ func (a *app) disable(p placement, agents []string) {
 func (a *app) convert(p placement, mode core.Mode) {
 	var copies []core.Placement
 	if mode == core.Link {
-		copies = copiesOf(p.how, nil)
+		copies = p.how.Copies(nil)
 	}
 	a.confirmCopies(copies, "Replace the copies of "+p.skill.Name+" with links?", "Replace", func(force bool) {
 		a.start(op{key: p.skill.Path, fail: "Couldn't switch " + p.skill.Name + " in " + placeName(p.scope), run: func(f bool) outcome {
 			return resultOutcome(a.svc.Enable(p.scope, p.skill, core.EnableOptions{Mode: mode, Agents: p.how.Agents(), Force: f}))
 		}}, force)
 	})
-}
-
-// copiesOf returns the copies of an enablement for the agents given (all
-// when nil).
-func copiesOf(e core.Enablement, agents []string) []core.Placement {
-	var out []core.Placement
-	for _, p := range e.Placements {
-		if p.Kind == core.KindCopy && (agents == nil || slices.ContainsFunc(p.Agents, func(id string) bool { return slices.Contains(agents, id) })) {
-			out = append(out, p)
-		}
-	}
-	return out
 }
 
 // confirmCopies runs fn at once when no copies would be deleted, else after
@@ -253,11 +241,7 @@ func (a *app) refresh(sc core.Scope, paths []string, key, fail string) op {
 			}
 		}
 	}
-	discard := ""
-	if len(lost) > 0 {
-		discard = "These copies have local changes that will be lost:\n" + strings.Join(lost, "\n")
-	}
-	return op{key: key, fail: fail, discard: discard, run: func(force bool) outcome {
+	return op{key: key, fail: fail, discard: core.CopyLossWarning(lost), run: func(force bool) outcome {
 		results, err := a.svc.RefreshCopies(sc, paths, force)
 		out := outcome{err: err}
 		for _, r := range results {

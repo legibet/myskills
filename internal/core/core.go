@@ -127,6 +127,15 @@ func Tilde(p string) string {
 	return p
 }
 
+// CopyLossWarning formats a warning naming modified copies whose local changes
+// will be lost, or returns "" when lines is empty.
+func CopyLossWarning(lines []string) string {
+	if len(lines) == 0 {
+		return ""
+	}
+	return "These copies have local changes that will be lost:\n" + strings.Join(lines, "\n")
+}
+
 // within returns p relative to dir when p lies strictly inside dir, compared
 // lexically.
 func within(dir, p string) (string, bool) {

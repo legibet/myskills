@@ -114,24 +114,6 @@ func (r row) hasIssue() bool {
 	return r.en != nil && r.en.Modified()
 }
 
-// copies returns the copy placements of the row, limited to placements of
-// the given agents when agents is not nil.
-func (r row) copies(agents []string) []core.Placement {
-	if r.en == nil {
-		return nil
-	}
-	var out []core.Placement
-	for _, p := range r.en.Placements {
-		if p.Kind != core.KindCopy {
-			continue
-		}
-		if agents == nil || slices.ContainsFunc(p.Agents, func(id string) bool { return slices.Contains(agents, id) }) {
-			out = append(out, p)
-		}
-	}
-	return out
-}
-
 func (a *app) current() (row, bool) {
 	if c := a.sk.list.cursor; c >= 0 && c < len(a.sk.rows) {
 		return a.sk.rows[c], true
@@ -431,7 +413,11 @@ func (a *app) toggle() tea.Cmd {
 	}
 	sk := *r.skill
 	if r.en != nil || len(r.broken) > 0 {
-		return a.confirmCopies(r, a.disableOp(r, nil), r.copies(nil), "Disable "+sanitize.Line(sk.Name)+"?", "Disable")
+		var copies []core.Placement
+		if r.en != nil {
+			copies = r.en.Copies(nil)
+		}
+		return a.confirmCopies(r, a.disableOp(r, nil), copies, "Disable "+sanitize.Line(sk.Name)+"?", "Disable")
 	}
 	return a.start(a.enableOp(r, core.EnableOptions{Mode: core.Link}, "Enabled %s (link)"), false)
 }
@@ -446,7 +432,7 @@ func (a *app) toggleCopy() tea.Cmd {
 		return a.start(a.enableOp(r, core.EnableOptions{Mode: core.Copy}, "Enabled %s (copy)"), false)
 	case r.en.Mode == core.Copy:
 		m := a.enableOp(r, core.EnableOptions{Mode: core.Link, Agents: r.en.Agents()}, "Switched %s to links")
-		return a.confirmCopies(r, m, r.copies(nil), "Replace the copies of "+sanitize.Line(r.skill.Name)+" with links?", "Replace")
+		return a.confirmCopies(r, m, r.en.Copies(nil), "Replace the copies of "+sanitize.Line(r.skill.Name)+" with links?", "Replace")
 	}
 	return a.start(a.enableOp(r, core.EnableOptions{Mode: core.Copy, Agents: r.en.Agents()}, "Switched %s to copies"), false)
 }
@@ -555,15 +541,19 @@ func (a *app) agentsModal() {
 		case len(remove) == 0: // adding agents deletes nothing
 			return a.start(m, false)
 		}
-		return a.confirmCopies(r, m, r.copies(remove), "Disable "+sanitize.Line(sk.Name)+" for these agents?", "Disable")
+		var copies []core.Placement
+		if r.en != nil {
+			copies = r.en.Copies(remove)
+		}
+		return a.confirmCopies(r, m, copies, "Disable "+sanitize.Line(sk.Name)+" for these agents?", "Disable")
 	})
 }
 
 func (a *app) agentsOp(r row, add, remove []string, mode core.Mode) mutation {
 	svc, scope, names, sk := a.svc, a.scope, a.agentNames(), *r.skill
 	var discard string
-	if len(remove) > 0 {
-		discard = a.lossText(r.copies(remove))
+	if r.en != nil && len(remove) > 0 {
+		discard = a.lossText(r.en.Copies(remove))
 	}
 	return mutation{key: sk.Path, discard: discard, run: func(force bool) outcome {
 		var out outcome
@@ -940,10 +930,7 @@ func (a *app) lossText(placements []core.Placement) string {
 			paths = append(paths, "  "+a.placeLabel(p))
 		}
 	}
-	if len(paths) == 0 {
-		return ""
-	}
-	return "These copies have local changes that will be lost:\n" + strings.Join(paths, "\n")
+	return core.CopyLossWarning(paths)
 }
 
 // outdatedCopies returns the outdated copy placements of a skill in every
