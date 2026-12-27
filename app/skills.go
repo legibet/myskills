@@ -149,15 +149,19 @@ func (a *app) skillsView() {
 			})
 		}).Select(p.path).RowLabel(func(r skillRow) string { return r.name })
 		pageList(p.list, "Skills").Children(func() {
-			ui.Show(func() bool { return a.data.Get().loaded() && len(a.data.Get().lib) > 0 }, func() {
+			ui.Show(func() bool { return a.loadState.Get() == loadReady && len(a.data.Get().lib) > 0 }, func() {
 				ui.Text("No skills match").Style(small, s.Padding(20), s.TextAlign(s.Center))
 			})
 		})
 	}, func() {
 		pane := func() string {
-			switch d := a.data.Get(); {
-			case !d.loaded():
+			switch a.loadState.Get() {
+			case loadLoading:
 				return "loading"
+			case loadFailed:
+				return "failed"
+			}
+			switch d := a.data.Get(); {
 			case len(d.lib) == 0:
 				return "empty"
 			case len(p.rows.Get()) == 0:
@@ -170,6 +174,9 @@ func (a *app) skillsView() {
 			case "loading":
 				bar()
 				waiting("Loading…")
+			case "failed":
+				bar()
+				a.loadErrorView()
 			case "empty":
 				bar()
 				emptyState("Your library is empty", "Add skills from skills.sh, a git repository or a folder, then enable them where you need them.", func() {
@@ -205,7 +212,7 @@ func (a *app) libraryDetail() string {
 	if n := a.updates.available(); n > 0 {
 		return plural(n, "update", "updates") + " available"
 	}
-	if !d.loaded() {
+	if a.loadState.Get() != loadReady {
 		return ""
 	}
 	return plural(len(d.lib), "skill", "skills")

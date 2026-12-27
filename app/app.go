@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"slices"
 	"sync"
 	"time"
 
@@ -20,6 +21,24 @@ type desktop struct {
 	open         func(path string)         // opens the file in its default app
 }
 
+// loadState is the lifecycle of the library read.
+type loadState int
+
+const (
+	loadLoading loadState = iota
+	loadReady
+	loadFailed
+)
+
+const readFailTitle = "Couldn't read the library"
+
+func sameErr(a, b error) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return a.Error() == b.Error()
+}
+
 // app is the window's model: the last read of the library and the places,
 // the state of each page, and the work in flight. Its signals and plain
 // fields are read and written on the main thread only.
@@ -32,10 +51,13 @@ type app struct {
 	cancel context.CancelFunc
 	work   sync.WaitGroup // changes in flight, which quitting waits for
 
-	data    *ui.Signal[*data]
-	reading bool
-	again   bool     // read again once the read in flight completes
-	waiting []func() // to run once the next read completes
+	data      *ui.Signal[*data]
+	loadState *ui.Signal[loadState]
+	loadErr   *ui.Signal[error]
+	reloading *ui.Signal[bool]
+	reading   bool
+	again     bool     // read again once the read in flight completes
+	waiting   []func() // to run once the next read completes
 
 	busy    *ui.Set[string] // what changes work on, by op.key
 	working *ui.Set[string] // the busy keys whose controls show it (busyDelay)
@@ -54,16 +76,19 @@ type app struct {
 func newApp(svc *core.Service, desk desktop) *app {
 	a := &app{
 		svc: svc, desk: desk,
-		data:     ui.NewSignal(&data{}),
-		busy:     ui.NewSet[string](),
-		working:  ui.NewSet[string](),
-		alert:    ui.NewSignal[*alert](nil),
-		page:     ui.NewSignal(pageSkills),
-		skills:   newSkillsPage(),
-		updates:  newUpdates(),
-		projects: newProjectsPage(),
-		find:     newFindPage(),
-		agents:   newAgentsPage(),
+		data:      ui.NewSignal(&data{}),
+		loadState: ui.NewSignal(loadLoading),
+		loadErr:   ui.NewSignalFunc[error](nil, sameErr),
+		reloading: ui.NewSignal(false),
+		busy:      ui.NewSet[string](),
+		working:   ui.NewSet[string](),
+		alert:     ui.NewSignal[*alert](nil),
+		page:      ui.NewSignal(pageSkills),
+		skills:    newSkillsPage(),
+		updates:   newUpdates(),
+		projects:  newProjectsPage(),
+		find:      newFindPage(),
+		agents:    newAgentsPage(),
 	}
 	a.ctx, a.cancel = context.WithCancel(context.Background())
 	return a
@@ -95,6 +120,7 @@ func (a *app) reload(then ...func()) {
 		return
 	}
 	a.reading = true
+	a.reloading.Set(true)
 	done := a.waiting
 	a.waiting = nil
 	go func() {
@@ -102,9 +128,16 @@ func (a *app) reload(then ...func()) {
 		a.c.Post(func() {
 			a.reading = false
 			if err != nil {
-				a.fail("Couldn't read the library", err)
+				a.loadErr.Set(err)
+				if a.loadState.Peek() == loadReady {
+					a.failRead(err)
+				} else {
+					a.loadState.Set(loadFailed)
+				}
 			} else {
 				a.data.Set(d)
+				a.loadErr.Set(nil)
+				a.loadState.Set(loadReady)
 			}
 			for _, fn := range done {
 				fn()
@@ -112,9 +145,27 @@ func (a *app) reload(then ...func()) {
 			if a.again {
 				a.again = false
 				a.reload()
+			} else {
+				a.reloading.Set(false)
 			}
 		})
 	}()
+}
+
+// failRead reports a background read failure while keeping the last valid
+// snapshot visible, avoiding duplicate stacked alerts.
+func (a *app) failRead(err error) {
+	if cur := a.alert.Peek(); cur != nil && cur.title == readFailTitle {
+		return
+	}
+	if slices.ContainsFunc(a.alerts, func(al *alert) bool { return al.title == readFailTitle }) {
+		return
+	}
+	a.showAlert(&alert{
+		title:   readFailTitle,
+		message: err.Error(),
+		buttons: []ui.AlertButton{{Label: "OK"}, {Label: "Retry", OnClick: func() { a.reload() }}},
+	})
 }
 
 // outcome is what a piece of work did, beyond the changes the next read

@@ -82,9 +82,6 @@ func read(svc *core.Service) (*data, error) {
 	return d, nil
 }
 
-// loaded reports whether the data was read: every read has Global.
-func (d *data) loaded() bool { return len(d.places) > 0 }
-
 // skill returns the library skill at path.
 func (d *data) skill(path string) (core.Skill, bool) {
 	i := slices.IndexFunc(d.lib, func(sk core.Skill) bool { return sk.Path == path })

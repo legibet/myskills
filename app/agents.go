@@ -22,27 +22,34 @@ func newAgentsPage() agentsPage { return agentsPage{adding: ui.NewSignal[*addAge
 const agentsKey = "agents:"
 
 func (a *app) agentsView() {
-	loaded := func() bool { return a.data.Get().loaded() }
+	ready := func() bool { return a.loadState.Get() == loadReady }
 	bar(clearOfControls()).Children(func() {
 		paneTitle("Agents", func() string {
-			d := a.data.Get()
-			if !d.loaded() {
+			if a.loadState.Get() != loadReady {
 				return ""
 			}
+			d := a.data.Get()
 			return plural(len(d.agents), "agent", "agents") + " · " + plural(len(d.defaults), "default", "defaults")
 		})
 		ui.Show(a.showsWork(agentsKey), func() { toolSpinner("Working") })
-		button("Add Agent…").Disabled(func() bool { return !loaded() }).OnClick(func() { a.agents.adding.Set(newAddAgent()) })
+		button("Add Agent…").Disabled(func() bool { return !ready() }).OnClick(func() { a.agents.adding.Set(newAddAgent()) })
 	})
-	ui.Show(loaded, func() {
-		ui.ScrollView().Style(grow).Children(func() {
-			ui.Column().Style(s.Padding(6, 24, 40, 18), s.Gap(12), s.MaxWidth(780), s.Width(s.Fill)).Children(func() {
-				ui.Text("Skills are placed in these agents' directories. Enabling a skill uses the defaults.").Style(small)
-				agents := derive(func() []agent.Agent { return a.data.Get().agents })
-				card(func() { ui.For(agents, func(ag agent.Agent) string { return ag.ID }, a.agentRow) })
+	ui.DynamicOn(a.loadState.Get, func(st loadState) {
+		switch st {
+		case loadLoading:
+			waiting("Loading…")
+		case loadFailed:
+			a.loadErrorView()
+		case loadReady:
+			ui.ScrollView().Style(grow).Children(func() {
+				ui.Column().Style(s.Padding(6, 24, 40, 18), s.Gap(12), s.MaxWidth(780), s.Width(s.Fill)).Children(func() {
+					ui.Text("Skills are placed in these agents' directories. Enabling a skill uses the defaults.").Style(small)
+					agents := derive(func() []agent.Agent { return a.data.Get().agents })
+					card(func() { ui.For(agents, func(ag agent.Agent) string { return ag.ID }, a.agentRow) })
+				})
 			})
-		})
-	}, func() { waiting("Loading…") })
+		}
+	})
 	ui.DialogFor(a.agents.adding, a.addAgentView)
 }
 

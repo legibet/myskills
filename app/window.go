@@ -38,6 +38,7 @@ func (a *app) view() {
 		ui.Shortcut(ui.Cmd, ui.Key1+ui.Key(i), func() { a.open(page) })
 	}
 	ui.Shortcut(ui.Cmd, ui.KeyF, a.focusSearch)
+	ui.Shortcut(ui.Cmd, ui.KeyR, func() { a.reload() })
 
 	ui.Row().Style(fill, s.Align(s.Stretch)).Children(func() {
 		ui.Column().Style(s.Width(sidebarWidth), s.NoShrink(true), s.Background(sidebarFill), s.When(vibrant.Get, s.Background(s.Transparent))).
@@ -55,7 +56,7 @@ func (a *app) view() {
 	})
 	a.alertView()
 	a.skills.list.Focus()
-	a.reload()
+	a.c.Post(func() { a.reload() })
 }
 
 // open shows a page, with the keyboard in what it is used with: its list,
@@ -175,6 +176,21 @@ func webLink(label, url string) {
 
 // dot separates the parts of a meta line.
 func dot() { ui.Text("·").Style(s.TextColor(faint)) }
+
+// loadErrorView renders the inline recovery view when the initial library read
+// fails, with a Retry button disabled while a reload is in flight.
+func (a *app) loadErrorView() {
+	detail := func() string {
+		if err := a.loadErr.Get(); err != nil {
+			return err.Error()
+		}
+		return ""
+	}
+	emptyState(readFailTitle, detail, func() {
+		button("Retry").Disabled(a.reloading.Get).OnClick(func() { a.reload() })
+		ui.Show(a.reloading.Get, func() { spinner("Reloading") })
+	})
+}
 
 func (a *app) alertView() {
 	ui.DynamicOn(a.alert.Get, func(al *alert) {

@@ -269,6 +269,20 @@ func (s *Service) Scopes() ([]Scope, error) {
 	return knownScopes(st.lock), nil
 }
 
+// ForgetProject removes a project root from lock.json without touching any
+// files in the project directory.
+func (s *Service) ForgetProject(sc Scope) error {
+	if sc.IsGlobal() {
+		return nil
+	}
+	return s.mutate(func(st *state) error {
+		st.lock.Projects = slices.DeleteFunc(st.lock.Projects, func(root string) bool {
+			return root == sc.Root
+		})
+		return nil
+	})
+}
+
 // knownScopes returns the global scope and every known project that exists.
 func knownScopes(lock *store.Lock) []Scope {
 	scopes := []Scope{Global}

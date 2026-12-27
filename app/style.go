@@ -232,12 +232,12 @@ func note(text string) {
 
 // emptyState fills a pane that has nothing to show, and says why. actions
 // may be nil.
-func emptyState(title, detail string, actions func()) {
+func emptyState[V s.StringValue](title string, detail V, actions func()) {
 	ui.Column().Style(grow, center, s.Gap(6), s.Padding(24, 24, barHeight, 24)).Children(func() {
 		ui.Text(title).Style(headingSize, strong)
 		ui.Text(detail).Style(small, s.TextAlign(s.Center), s.MaxWidth(340), s.LineHeight(1.35))
 		if actions != nil {
-			ui.Row().Style(s.Gap(8), s.Padding(10, 0, 0, 0)).Children(actions)
+			ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Padding(10, 0, 0, 0)).Children(actions)
 		}
 	})
 }

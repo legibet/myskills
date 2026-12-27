@@ -38,7 +38,6 @@ func main() {
 		open:   func(path string) { _ = mygo.Shell.OpenPath(path) },
 	})
 	mygo.App.WhenReady(func() {
-		mygo.App.SetMenu(menu())
 		opts := mygo.WindowOptions{
 			Title:           "MySkills",
 			Width:           1120,
@@ -57,7 +56,9 @@ func main() {
 			opts.TrafficLightPosition = &mygo.Point{X: 19, Y: 19}
 		}
 		win = mygo.NewWindow(opts)
-		mygo.App.OnDidBecomeActive(func() { win.Update(func() { a.reload() }) })
+		reload := func() { win.Update(func() { a.reload() }) }
+		mygo.App.SetMenu(menu(reload))
+		mygo.App.OnDidBecomeActive(reload)
 	})
 	err = mygo.App.Run()
 	a.close()
@@ -69,7 +70,7 @@ func main() {
 
 // menu is the menu bar. Windows and Linux have no app menu, so Help has the
 // check for updates there.
-func menu() *mygo.Menu {
+func menu(reload func()) *mygo.Menu {
 	items := []*mygo.MenuItem{
 		{Role: mygo.RoleAppMenu, Submenu: []*mygo.MenuItem{
 			{Role: mygo.RoleAbout},
@@ -85,6 +86,9 @@ func menu() *mygo.Menu {
 		}},
 		{Role: mygo.RoleFileMenu}, // Close on macOS, Quit elsewhere
 		{Role: mygo.RoleEditMenu},
+		{Role: mygo.RoleViewMenu, Submenu: []*mygo.MenuItem{
+			{Label: "Reload", Accelerator: "CmdOrCtrl+R", Click: func(*mygo.MenuItem, *mygo.Window) { reload() }},
+		}},
 		{Role: mygo.RoleWindowMenu},
 	}
 	if runtime.GOOS != "darwin" {

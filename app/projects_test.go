@@ -3,6 +3,8 @@ package main
 import (
 	"fmt"
 	"os"
+	"path/filepath"
+	"runtime"
 	"slices"
 	"testing"
 
@@ -240,5 +242,65 @@ func TestShowSkillScrollsToIt(t *testing.T) {
 	h.click("skill-39")
 	if first, last := h.a.skills.list.Visible(); h.a.skills.path.Peek() != h.skill("skill-39").Path || first > 39 || last < 39 {
 		t.Errorf("chosen %q, rows %d to %d show", h.a.skills.path.Peek(), first, last)
+	}
+}
+
+func TestUnreadableProjectRetryAndForget(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("permission bits")
+	}
+	h := newHarness(t)
+	h.add(h.repo("pack", map[string]string{"review": "skills/review"}))
+	web := h.project("web")
+	h.enable(web, "review", core.EnableOptions{Agents: []string{"claude-code"}})
+	keepFile := filepath.Join(web.Root, "keep.txt")
+	writeFile(t, keepFile, "do not delete\n")
+
+	skillsDir := filepath.Join(web.Root, ".claude", "skills")
+	if err := os.Chmod(skillsDir, 0o000); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(skillsDir, 0o755) })
+
+	h.start()
+	h.click("Projects")
+	h.click("web")
+	h.want("Couldn't read this place:", "Retry", "Forget Project")
+
+	// Restoring permissions and clicking Retry recovers the project detail.
+	if err := os.Chmod(skillsDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	h.click("Retry")
+	h.want("Use review.")
+	h.wantNo("Forget Project")
+
+	// Make it unreadable again and reload via Cmd+R, then forget the project.
+	if err := os.Chmod(skillsDir, 0o000); err != nil {
+		t.Fatal(err)
+	}
+	h.tt.Key(ui.Cmd, ui.KeyR)
+	h.settle()
+	h.want("Couldn't read this place:", "Retry", "Forget Project")
+
+	// Dismissing confirmation keeps the project.
+	h.click("Forget Project")
+	h.dismiss("Forget web?")
+	h.want("web", "Forget Project")
+
+	// Confirming removes it from lock.Projects and the sidebar without touching disk files.
+	h.click("Forget Project")
+	h.confirm("Forget web?")
+	h.wantNo("web")
+
+	scopes, err := h.svc.Scopes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(scopes, []core.Scope{core.Global}) {
+		t.Fatalf("scopes = %v, want [Global]", scopes)
+	}
+	if _, err := os.Stat(keepFile); err != nil {
+		t.Fatalf("keep.txt was touched: %v", err)
 	}
 }

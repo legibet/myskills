@@ -14,7 +14,7 @@
 
 ## Window
 
-- One window: a sidebar with Skills, Projects, Find and Agents beside the page; `⌘1`–`⌘4` choose a page and `⌘F` focuses its search field and selects its query, so typing replaces it. A page opens as the pointer goes down on it, and opening it gives the keyboard to its list, or to Find's field. On macOS the title bar is hidden and the window controls sit over the sidebar, which shows the sidebar material.
+- One window: a sidebar with Skills, Projects, Find and Agents beside the page; `⌘1`–`⌘4` choose a page, `⌘F` focuses its search field and selects its query so typing replaces it, and `⌘R` (also `View → Reload`) reloads the library. A page opens as the pointer goes down on it, and opening it gives the keyboard to its list, or to Find's field. On macOS the title bar is hidden and the window controls sit over the sidebar, which shows the sidebar material.
 - Skills' sidebar badge counts the updates the last check found; Projects' counts the places that need attention (outdated or modified copies, broken links).
 - A page is a list beside a detail, with a divider that drags; Agents is one column. The list's bar, as tall as the title bar, names the page with a count line and holds the page's actions. The detail's bar holds the actions on what it shows: icon buttons with tooltips, then the primary action. Groups of rows are cards with hairline separators, and menus are native.
 - The page chosen in the sidebar and the row chosen in a list are the same gray, with or without the keyboard, and what the pointer is over is a lighter one. Focus shows only when Tab moves it: a ring on the list, the accent on the sidebar's page. In an inactive window every accent fades to gray, as in native apps.
@@ -23,7 +23,7 @@
 
 ## Data
 
-The pages show what is read in the background: the library, the places (global, and every known project that still exists), the status of each, and the agents. It is read again when the app becomes active and after each change, and the pages keep showing the last read meanwhile. A project left with nothing enabled leaves the list, as in the CLI (`projects` in `storage.md`).
+The pages show what is read in the background: the library, the places (global, and every known project that still exists), the status of each, and the agents. It is read again when the app becomes active, on manual reload, and after each change, and the pages keep showing the last read meanwhile. If the initial read fails, Skills, Projects and Agents show an inline error state with `Retry`; if a later background read fails, the last valid snapshot stays visible behind a retryable alert. A project left with nothing enabled leaves the list, as in the CLI (`projects` in `storage.md`).
 
 ## Skills
 
@@ -46,7 +46,7 @@ A skill's `Enabled in` and a place's skill list on Projects share one row:
 
 - The list holds Global and the known projects, each with its name, path, number of skills, and a badge when one needs attention.
 - The detail shows the place's name and path, Reveal in Finder (Show in Folder off macOS), `Add Skills…` (a searchable checklist of the library skills it doesn't have, a mode, and `Enable`), and `Refresh Copies` while some copies are outdated and unmodified.
-- Then its skills as placement rows (the name opens the skill on Skills), its broken links with `Remove`, and the entries MySkills doesn't manage, listed and never touched.
+- Then its skills as placement rows (the name opens the skill on Skills), its broken links with `Remove`, and the entries MySkills doesn't manage, listed and never touched. An unreadable project shows the read error with `Retry` and `Forget Project` (which removes it from `lock.json` without touching files on disk).
 
 ## Find
 

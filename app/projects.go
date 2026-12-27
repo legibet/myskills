@@ -59,8 +59,8 @@ func (a *app) projectsView() {
 	columns(p.width, func() {
 		bar().Children(func() {
 			paneTitle("Projects", func() string {
-				if d := a.data.Get(); d.loaded() {
-					return plural(len(d.places)-1, "project", "projects")
+				if a.loadState.Get() == loadReady {
+					return plural(len(a.data.Get().places)-1, "project", "projects")
 				}
 				return ""
 			})
@@ -78,11 +78,17 @@ func (a *app) projectsView() {
 		}).Select(p.root).RowLabel(func(r placeRow) string { return r.name })
 		pageList(p.list, "Places")
 	}, func() {
-		ui.Show(func() bool { return a.data.Get().loaded() }, func() {
-			ui.DynamicOn(p.root.Get, func(root string) { a.placeDetail(core.Scope{Root: root}) })
-		}, func() {
-			bar()
-			waiting("Loading…")
+		ui.DynamicOn(a.loadState.Get, func(st loadState) {
+			switch st {
+			case loadLoading:
+				bar()
+				waiting("Loading…")
+			case loadFailed:
+				bar()
+				a.loadErrorView()
+			case loadReady:
+				ui.DynamicOn(p.root.Get, func(root string) { a.placeDetail(core.Scope{Root: root}) })
+			}
 		})
 	})
 	ui.DialogFor(p.adding, a.addSkillsView)
@@ -116,13 +122,40 @@ func (a *app) placeDetail(sc core.Scope) {
 			detailHeader(placeName(sc), "", func() { pathText(core.Tilde(sc.Root)).Selectable() })
 		}
 		ui.Show(readable, func() { a.placeSkills(place) }, func() {
-			ui.Dynamic(func() {
-				if err := place.Get().err; err != nil {
-					note("Couldn't read this place: " + err.Error())
-				}
+			ui.Column().Style(s.Gap(12)).Children(func() {
+				ui.Dynamic(func() {
+					if err := place.Get().err; err != nil {
+						note("Couldn't read this place: " + err.Error())
+					}
+				})
+				ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+					button("Retry").Disabled(func() bool { return a.reloading.Get() || busy() }).OnClick(func() { a.reload() })
+					if !sc.IsGlobal() {
+						button("Forget Project").Disabled(busy).OnClick(func() { a.confirmForgetProject(sc) })
+					}
+					ui.Show(a.reloading.Get, func() { spinner("Reloading") })
+				})
 			})
 		})
 	})
+}
+
+// confirmForgetProject asks before removing a project from lock.json.
+func (a *app) confirmForgetProject(sc core.Scope) {
+	a.ask(
+		"Forget "+placeName(sc)+"?",
+		"MySkills will stop tracking this project. Files in "+core.Tilde(sc.Root)+" won't be touched.",
+		"Forget",
+		func() {
+			a.start(op{
+				key:  "place:" + sc.Root,
+				fail: "Couldn't forget " + placeName(sc),
+				run: func(bool) outcome {
+					return outcome{err: a.svc.ForgetProject(sc)}
+				},
+			}, false)
+		},
+	)
 }
 
 // placeSkills lists what a place that could be read has.
