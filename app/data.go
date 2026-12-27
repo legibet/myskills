@@ -141,6 +141,18 @@ func (d *data) uses(path string) []use {
 	return out
 }
 
+// usage maps each enabled library path to the scopes in d.places where it is
+// enabled.
+func (d *data) usage() map[string][]core.Scope {
+	usage := map[string][]core.Scope{}
+	for _, p := range d.places {
+		for _, e := range p.status.Enablements {
+			usage[e.Skill] = append(usage[e.Skill], p.scope)
+		}
+	}
+	return usage
+}
+
 // outdated reports whether a library skill has an outdated copy in a place.
 func (d *data) outdated(path string) bool {
 	return slices.ContainsFunc(d.uses(path), func(u use) bool { return u.Outdated() })

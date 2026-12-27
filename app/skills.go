@@ -609,18 +609,15 @@ func (a *app) updateAll() {
 // confirmRemove asks before removing a skill from the library (docs/library.md).
 func (a *app) confirmRemove(sk core.Skill) {
 	d := a.data.Peek()
-	affected := []string{sk.Path}
+	impact := core.PlanRemove(sk, d.lib, d.usage())
 	var body []string
 	if sk.Linked {
-		var others []string
-		for _, o := range d.lib {
-			if o.Entry == sk.Entry && o.Path != sk.Path {
-				others = append(others, o.Name)
-				affected = append(affected, o.Path)
-			}
-		}
 		body = append(body, fmt.Sprintf("%s belongs to the linked folder %s. The whole entry leaves the library: only the link is removed, never the files behind it.", sk.Name, sk.SourceLabel()))
-		if len(others) > 0 {
+		if len(impact.Siblings) > 0 {
+			others := make([]string, len(impact.Siblings))
+			for i, o := range impact.Siblings {
+				others[i] = o.Name
+			}
 			body = append(body, "Also removed: "+strings.Join(others, ", ")+".")
 		}
 	} else {
@@ -628,7 +625,7 @@ func (a *app) confirmRemove(sk core.Skill) {
 	}
 	var places []string
 	for _, p := range d.places {
-		if slices.ContainsFunc(affected, func(path string) bool { _, ok := p.enablement(path); return ok }) {
+		if slices.Contains(impact.Scopes, p.scope) {
 			places = append(places, placeName(p.scope))
 		}
 	}
@@ -639,10 +636,10 @@ func (a *app) confirmRemove(sk core.Skill) {
 		a.start(op{key: sk.Path, fail: "Couldn't remove " + sk.Name, run: func(bool) outcome {
 			res, err := a.svc.Remove(sk)
 			out := outcome{err: err, warnings: res.Warnings}
-			if n := len(res.Released); n > 0 {
-				out.warnings = append(out.warnings, plural(n, "copy", "copies")+" left in place as unmanaged files")
+			if w := res.ReleasedWarning(); w != "" {
+				out.warnings = append(out.warnings, w)
 			}
 			return out
-		}, then: func() { a.updates.forget(affected...) }}, false)
+		}, then: func() { a.updates.forget(impact.Paths...) }}, false)
 	})
 }

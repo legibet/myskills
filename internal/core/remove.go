@@ -10,6 +10,44 @@ import (
 	"strings"
 )
 
+// RemoveImpact describes what removing a skill from the library affects,
+// computed from a loaded library snapshot and optional usage map.
+type RemoveImpact struct {
+	Skills   []Skill  // target skill plus linked siblings removed with it
+	Siblings []Skill  // other skills in the same linked entry (excluding the target)
+	Paths    []string // library paths of Skills
+	Scopes   []Scope  // deduplicated scopes where any affected skill is enabled
+}
+
+// PlanRemove computes the removal impact of sk from a loaded library snapshot
+// and optional usage map without performing any I/O. When usage is nil, Scopes
+// is left empty.
+func PlanRemove(sk Skill, lib []Skill, usage map[string][]Scope) RemoveImpact {
+	impact := RemoveImpact{
+		Skills: []Skill{sk},
+		Paths:  []string{sk.Path},
+	}
+	if sk.Linked && sk.Entry != "" {
+		for _, o := range lib {
+			if o.Entry == sk.Entry && o.Path != sk.Path {
+				impact.Skills = append(impact.Skills, o)
+				impact.Siblings = append(impact.Siblings, o)
+				impact.Paths = append(impact.Paths, o.Path)
+			}
+		}
+	}
+	if len(usage) > 0 {
+		for _, p := range impact.Paths {
+			for _, sc := range usage[p] {
+				if !slices.Contains(impact.Scopes, sc) {
+					impact.Scopes = append(impact.Scopes, sc)
+				}
+			}
+		}
+	}
+	return impact
+}
+
 // RemoveResult describes a library removal.
 type RemoveResult struct {
 	Entry    string   // library entry that was removed (a skill dir or a linked entry)
@@ -17,6 +55,19 @@ type RemoveResult struct {
 	Unlinked []string // link placements removed, in all known scopes
 	Released []string // copy placements left in place and no longer managed
 	Warnings []string // e.g. a git exclude file could not be updated
+}
+
+// ReleasedWarning describes the copy placements left behind as unmanaged
+// files, or "" when none were released.
+func (r RemoveResult) ReleasedWarning() string {
+	switch n := len(r.Released); n {
+	case 0:
+		return ""
+	case 1:
+		return "1 copy left in place as unmanaged files"
+	default:
+		return fmt.Sprintf("%d copies left in place as unmanaged files", n)
+	}
 }
 
 // Remove removes a skill from the library: the skill directory, or the whole

@@ -310,6 +310,63 @@ func TestRemoveFromLibrary(t *testing.T) {
 	h.want("tdd")
 }
 
+func TestRemoveLinkedEntryFromLibrary(t *testing.T) {
+	h := newHarness(t)
+	dir := h.path("agent-skills")
+	writeSkill(t, filepath.Join(dir, "lint"), "lint", "Use lint.", "The body of lint.")
+	writeSkill(t, filepath.Join(dir, "review"), "review", "Use review.", "The body of review.")
+	if _, err := h.svc.LinkLocal(dir); err != nil {
+		t.Fatal(err)
+	}
+	proj := h.project("web")
+	// Enable the sibling globally and the target only in the project to verify
+	// that place order (Global before projects) is preserved.
+	h.enable(core.Global, "lint", core.EnableOptions{})
+	h.enable(proj, "review", core.EnableOptions{})
+	h.start()
+
+	h.click("review")
+	h.click("Remove from Library…")
+	h.wantAlert("Remove review from the library?")
+	msg := h.alert().message
+	for _, want := range []string{"linked folder", "Also removed: lint.", "Enabled in Global, web"} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("message = %q, want %q", msg, want)
+		}
+	}
+	h.confirm("Remove review from the library?")
+	for _, name := range []string{"lint", "review"} {
+		if _, err := h.svc.Resolve(name); err == nil {
+			t.Errorf("%s is still in the library", name)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, "review", "SKILL.md")); err != nil {
+		t.Errorf("linked folder files were removed: %v", err)
+	}
+}
+
+func TestRemoveReleasedCopiesWarning(t *testing.T) {
+	h := newHarness(t)
+	h.add(h.repo("pack", map[string]string{"review": "skills/review"}))
+	proj := h.project("web")
+	h.enable(proj, "review", core.EnableOptions{Mode: core.Copy})
+	h.start()
+
+	h.click("Remove from Library…")
+	h.wantAlert("Remove review from the library?")
+	if msg := h.alert().message; !strings.Contains(msg, "Enabled in web") {
+		t.Errorf("message = %q", msg)
+	}
+	h.confirm("Remove review from the library?")
+	h.want("2 copies left in place as unmanaged files")
+	if _, err := h.svc.Resolve("review"); err == nil {
+		t.Fatal("review is still in the library")
+	}
+	if _, err := os.Stat(filepath.Join(proj.Root, ".agents", "skills", "review", "SKILL.md")); err != nil {
+		t.Errorf("copy placement was deleted: %v", err)
+	}
+}
+
 func TestUpdateAllSkipsLocalChanges(t *testing.T) {
 	h := newHarness(t)
 	h.add(h.repo("pack", map[string]string{"review": "skills/review", "tdd": "skills/tdd"}))

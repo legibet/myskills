@@ -865,3 +865,111 @@ func TestDuplicateNames(t *testing.T) {
 		t.Errorf("DuplicateNames = %v", got)
 	}
 }
+
+func TestPlanRemove(t *testing.T) {
+	projA := Scope{Root: "/work/a"}
+	projB := Scope{Root: "/work/b"}
+
+	regular := Skill{Path: "tdd", Name: "tdd", Entry: "tdd"}
+	collOne := Skill{Path: "pack/one", Name: "one", Entry: "pack"}
+	collTwo := Skill{Path: "pack/two", Name: "two", Entry: "pack"}
+	linkedSolo := Skill{Path: "solo", Name: "solo", Entry: "solo", Linked: true}
+	linkedReview := Skill{Path: "agent-skills/review", Name: "review", Entry: "agent-skills", Linked: true}
+	linkedLint := Skill{Path: "agent-skills/lint", Name: "lint", Entry: "agent-skills", Linked: true}
+	linkedFormat := Skill{Path: "agent-skills/format", Name: "format", Entry: "agent-skills", Linked: true}
+
+	lib := []Skill{regular, collOne, collTwo, linkedSolo, linkedFormat, linkedLint, linkedReview}
+	usage := map[string][]Scope{
+		"tdd":                 {Global, projA},
+		"pack/one":            {projA},
+		"pack/two":            {projB},
+		"solo":                {Global},
+		"agent-skills/review": {projB, Global},
+		"agent-skills/lint":   {Global, projA},
+		"agent-skills/format": {projA},
+	}
+
+	cases := []struct {
+		name         string
+		sk           Skill
+		usage        map[string][]Scope
+		wantPaths    []string
+		wantSiblings []string
+		wantScopes   []Scope
+	}{
+		{
+			name:       "regular top-level skill",
+			sk:         regular,
+			usage:      usage,
+			wantPaths:  []string{"tdd"},
+			wantScopes: []Scope{Global, projA},
+		},
+		{
+			name:       "regular skill in non-linked collection ignores siblings",
+			sk:         collOne,
+			usage:      usage,
+			wantPaths:  []string{"pack/one"},
+			wantScopes: []Scope{projA},
+		},
+		{
+			name:       "single-skill linked entry",
+			sk:         linkedSolo,
+			usage:      usage,
+			wantPaths:  []string{"solo"},
+			wantScopes: []Scope{Global},
+		},
+		{
+			name:         "multi-skill linked entry deduplicates scopes",
+			sk:           linkedReview,
+			usage:        usage,
+			wantPaths:    []string{"agent-skills/review", "agent-skills/format", "agent-skills/lint"},
+			wantSiblings: []string{"agent-skills/format", "agent-skills/lint"},
+			wantScopes:   []Scope{projB, Global, projA},
+		},
+		{
+			name:         "nil usage skips scope aggregation",
+			sk:           linkedReview,
+			usage:        nil,
+			wantPaths:    []string{"agent-skills/review", "agent-skills/format", "agent-skills/lint"},
+			wantSiblings: []string{"agent-skills/format", "agent-skills/lint"},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := PlanRemove(tc.sk, lib, tc.usage)
+			if !slices.Equal(got.Paths, tc.wantPaths) {
+				t.Errorf("Paths = %v, want %v", got.Paths, tc.wantPaths)
+			}
+			var gotSkillPaths []string
+			for _, sk := range got.Skills {
+				gotSkillPaths = append(gotSkillPaths, sk.Path)
+			}
+			if !slices.Equal(gotSkillPaths, tc.wantPaths) {
+				t.Errorf("Skills paths = %v, want %v", gotSkillPaths, tc.wantPaths)
+			}
+			var gotSiblingPaths []string
+			for _, sk := range got.Siblings {
+				gotSiblingPaths = append(gotSiblingPaths, sk.Path)
+			}
+			if !slices.Equal(gotSiblingPaths, tc.wantSiblings) {
+				t.Errorf("Siblings paths = %v, want %v", gotSiblingPaths, tc.wantSiblings)
+			}
+			if !slices.Equal(got.Scopes, tc.wantScopes) {
+				t.Errorf("Scopes = %v, want %v", got.Scopes, tc.wantScopes)
+			}
+		})
+	}
+}
+
+func TestRemoveResultReleasedWarning(t *testing.T) {
+	if got := (RemoveResult{}).ReleasedWarning(); got != "" {
+		t.Errorf("0 released = %q, want empty", got)
+	}
+	if got := (RemoveResult{Released: []string{"/a"}}).ReleasedWarning(); got != "1 copy left in place as unmanaged files" {
+		t.Errorf("1 released = %q", got)
+	}
+	if got := (RemoveResult{Released: []string{"/a", "/b"}}).ReleasedWarning(); got != "2 copies left in place as unmanaged files" {
+		t.Errorf("2 released = %q", got)
+	}
+}

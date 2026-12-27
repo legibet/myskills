@@ -631,34 +631,23 @@ func (a *app) removeModal() {
 	r, _ := a.current()
 	sk := *r.skill
 	name := sanitize.Line(sk.Name)
-	affected := []string{sk.Path}
+	impact := core.PlanRemove(sk, a.data.lib, a.data.usage)
 	var body []string
 	if sk.Linked {
-		var others []string
-		for _, o := range a.data.lib {
-			if o.Entry == sk.Entry && o.Path != sk.Path {
-				others = append(others, sanitize.Line(o.Name))
-				affected = append(affected, o.Path)
-			}
-		}
 		body = append(body, fmt.Sprintf("%s belongs to the linked entry %s (%s). The whole entry leaves the library: only the link is removed, never the files behind it.",
 			name, sanitize.Line(sk.Entry), sanitize.Line(sk.SourceLabel())))
-		if len(others) > 0 {
+		if len(impact.Siblings) > 0 {
+			others := make([]string, len(impact.Siblings))
+			for i, o := range impact.Siblings {
+				others[i] = sanitize.Line(o.Name)
+			}
 			body = append(body, "Also removed: "+strings.Join(others, ", ")+".")
 		}
 	} else {
 		body = append(body, "Deletes "+tildePath(sk.Dir)+".")
 	}
-	var scopes []core.Scope
-	for _, p := range affected {
-		for _, sc := range a.data.usage[p] {
-			if !slices.Contains(scopes, sc) {
-				scopes = append(scopes, sc)
-			}
-		}
-	}
-	if len(scopes) > 0 {
-		body = append(body, "Enabled in "+scopeList(scopes)+": links there are removed, copies stay as unmanaged files.")
+	if len(impact.Scopes) > 0 {
+		body = append(body, "Enabled in "+scopeList(impact.Scopes)+": links there are removed, copies stay as unmanaged files.")
 	}
 	svc, docKey := a.svc, dirDoc(sk.Dir).key
 	m := mutation{key: sk.Path, run: func(bool) outcome {
@@ -674,8 +663,8 @@ func (a *app) removeModal() {
 			line += ", " + plural(n, "link", "links") + " removed"
 		}
 		out := outcome{lines: []string{line}, warnings: res.Warnings}
-		if n := len(res.Released); n > 0 {
-			out.warnings = append(out.warnings, plural(n, "copy", "copies")+" left in place as unmanaged files")
+		if w := res.ReleasedWarning(); w != "" {
+			out.warnings = append(out.warnings, w)
 		}
 		return out
 	}, done: func(outcome) tea.Cmd {

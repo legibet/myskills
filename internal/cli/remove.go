@@ -57,13 +57,8 @@ Asks for confirmation in a terminal; elsewhere pass -y.`,
 			for _, sk := range targets {
 				names = append(names, sk.Path)
 				if sk.Linked && sk.Path != sk.Entry {
-					n := 0
-					for _, other := range lib {
-						if other.Entry == sk.Entry {
-							n++
-						}
-					}
-					a.warn(fmt.Sprintf("%s is in the linked entry %s: the whole entry (%s) will be removed", sk.Path, sk.Entry, plural(n, "skill")))
+					impact := core.PlanRemove(sk, lib, nil)
+					a.warn(fmt.Sprintf("%s is in the linked entry %s: the whole entry (%s) will be removed", sk.Path, sk.Entry, plural(len(impact.Skills), "skill")))
 				}
 			}
 			if !yes {
