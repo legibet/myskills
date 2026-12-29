@@ -1,7 +1,6 @@
 package core
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -93,7 +92,7 @@ func (e *env) add(spec string) {
 			picks = append(picks, c)
 		}
 	}
-	for _, r := range e.svc.Install(context.Background(), f, picks) {
+	for _, r := range e.svc.Install(e.t.Context(), f, picks) {
 		if r.Err != nil {
 			e.t.Fatalf("install %s: %v", r.Candidate.Name, r.Err)
 		}
@@ -114,7 +113,7 @@ func (e *env) fetchSkills(spec string, names ...string) *Fetched {
 		e.t.Fatal(err)
 	}
 	sp.Skills = names
-	f, err := e.svc.Fetch(context.Background(), sp)
+	f, err := e.svc.Fetch(e.t.Context(), sp)
 	if err != nil {
 		e.t.Fatalf("fetch %s: %v", spec, err)
 	}

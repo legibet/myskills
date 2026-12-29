@@ -68,7 +68,7 @@ func (e *env) run(dir, stdin string, args ...string) result {
 		return svc, err
 	}
 	s := streams{in: strings.NewReader(stdin), out: &out, err: &errOut}
-	code := run(context.Background(), args, s, open)
+	code := run(e.t.Context(), args, s, open)
 	return result{code: code, out: out.String(), err: errOut.String()}
 }
 
@@ -607,7 +607,7 @@ func TestRemoveConfirm(t *testing.T) {
 		var out, errOut bytes.Buffer
 		s := streams{in: strings.NewReader(tc.answer), out: &out, err: &errOut, interactive: true}
 		t.Chdir(e.home)
-		if code := run(context.Background(), []string{"remove", "tdd"}, s, core.Open); code != 0 {
+		if code := run(t.Context(), []string{"remove", "tdd"}, s, core.Open); code != 0 {
 			t.Fatalf("exit %d: %s", code, errOut.String())
 		}
 		contains(t, errOut.String(), "Remove tdd from the library? [y/N]")
@@ -624,7 +624,7 @@ func TestRemoveConfirmInterrupted(t *testing.T) {
 
 	// The answer never comes; the interrupt must end the prompt.
 	stdin, _ := io.Pipe()
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	var out, errOut bytes.Buffer
 	s := streams{in: stdin, out: &out, err: &errOut, interactive: true}
 	t.Chdir(e.home)
@@ -746,7 +746,7 @@ func TestUpdateInterrupted(t *testing.T) {
 	commitAll(t, src)
 
 	interrupt := func(after string, args ...string) result {
-		ctx, cancel := context.WithCancel(context.Background())
+		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 		out := &cancelWriter{text: after, cancel: cancel}
 		var errOut bytes.Buffer
@@ -796,7 +796,7 @@ func TestPathOnTerminalIsSanitized(t *testing.T) {
 
 	var out, errOut bytes.Buffer
 	s := streams{in: strings.NewReader(""), out: &out, err: &errOut, interactive: true, outTTY: true}
-	if code := run(context.Background(), []string{"path", "tdd"}, s, core.Open); code != 0 {
+	if code := run(t.Context(), []string{"path", "tdd"}, s, core.Open); code != 0 {
 		t.Fatalf("exit %d: %s", code, errOut.String())
 	}
 	if want := filepath.Join(e.home, "myskills", "skills", "tdd") + "\n"; out.String() != want {

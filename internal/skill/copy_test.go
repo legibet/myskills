@@ -1,6 +1,8 @@
 package skill
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -42,7 +44,7 @@ func assertMode(t *testing.T, path string, want os.FileMode) {
 
 func assertNotExist(t *testing.T, path string) {
 	t.Helper()
-	if _, err := os.Lstat(path); !os.IsNotExist(err) {
+	if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("%s exists (err %v)", path, err)
 	}
 }
@@ -244,7 +246,7 @@ func TestCopyDestination(t *testing.T) {
 	// An existing destination is an error and is left alone.
 	dst := filepath.Join(tempDir(t), "skill")
 	writeFile(t, filepath.Join(dst, "keep"), "keep")
-	if err := Copy(src, dst, src); !os.IsExist(err) {
+	if err := Copy(src, dst, src); !errors.Is(err, fs.ErrExist) {
 		t.Errorf("existing dst: got %v, want exist error", err)
 	}
 	if got := readFile(t, filepath.Join(dst, "keep")); got != "keep" {
@@ -252,7 +254,7 @@ func TestCopyDestination(t *testing.T) {
 	}
 
 	// The parent must exist.
-	if err := Copy(src, filepath.Join(tempDir(t), "a", "b"), src); !os.IsNotExist(err) {
+	if err := Copy(src, filepath.Join(tempDir(t), "a", "b"), src); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("missing parent: got %v, want not-exist error", err)
 	}
 
