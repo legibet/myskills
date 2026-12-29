@@ -63,15 +63,15 @@ owner/repo@skill, installs, name. Add a result with 'myskills add owner/repo@ski
 				return err
 			}
 
-			if asJSON {
-				out := findJSON{Results: []findResultJSON{}}
-				for _, r := range results {
-					fr := findResultJSON{Source: r.Source, SkillID: r.SkillID, Name: r.Name, Installs: r.Installs}
-					if sk, ok := core.Installed(lib, r.Spec().URL, r.SkillID); ok {
-						fr.InLibrary = sk.Path
-					}
-					out.Results = append(out.Results, fr)
+			out := findJSON{Results: []findResultJSON{}}
+			for _, r := range results {
+				fr := findResultJSON{Source: r.Source, SkillID: r.SkillID, Name: r.Name, Installs: r.Installs}
+				if sk, ok := core.Installed(lib, r.Spec().URL, r.SkillID); ok {
+					fr.InLibrary = sk.Path
 				}
+				out.Results = append(out.Results, fr)
+			}
+			if asJSON {
 				return a.printJSON(out)
 			}
 			if len(results) == 0 {
@@ -79,9 +79,9 @@ owner/repo@skill, installs, name. Add a result with 'myskills add owner/repo@ski
 				return nil
 			}
 			var rows [][]string
-			for _, r := range results {
+			for _, r := range out.Results {
 				row := []string{sanitize.Line(r.Source + "@" + r.SkillID), strconv.Itoa(r.Installs), dim(sanitize.Line(r.Name))}
-				if _, ok := core.Installed(lib, r.Spec().URL, r.SkillID); ok {
+				if r.InLibrary != "" {
 					row = append(row, styleOK.Render("in library"))
 				}
 				rows = append(rows, row)
