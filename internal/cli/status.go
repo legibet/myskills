@@ -125,27 +125,26 @@ func (a *app) printStatus(st core.Status, dup map[string]bool) {
 	} else {
 		a.println(bold("Project ") + st.Scope.String())
 	}
-	s := newScopeJSON(st)
-	if len(s.Enablements)+len(s.Broken)+len(s.Others) == 0 {
+	if len(st.Enablements)+len(st.Broken)+len(st.Others) == 0 {
 		a.note("  nothing enabled")
 		return
 	}
 	var rows [][]string
-	for _, e := range s.Enablements {
+	for _, e := range st.Enablements {
 		var flags []string
-		if e.Outdated {
+		if e.Outdated() {
 			flags = append(flags, "outdated")
 		}
-		if e.Modified {
+		if e.Modified() {
 			flags = append(flags, "modified")
 		}
-		if e.Partial {
+		if len(e.Missing) > 0 {
 			flags = append(flags, "partial")
 		}
-		rows = append(rows, []string{e.Name + dupDir(e.Name, e.Skill, dup), e.Mode, a.agentNames(e.Agents), styleWarn.Render(strings.Join(flags, ", "))})
+		rows = append(rows, []string{e.Name + dupDir(e.Name, e.Skill, dup), string(e.Mode), a.agentNames(e.Agents()), styleWarn.Render(strings.Join(flags, ", "))})
 	}
-	for _, p := range slices.Concat(s.Broken, s.Others) {
-		rows = append(rows, []string{dim(p.Name), dim(p.Kind), dim(scopePath(st.Scope, p.Path))})
+	for _, p := range slices.Concat(st.Broken, st.Others) {
+		rows = append(rows, []string{dim(p.Name), dim(string(p.Kind)), dim(scopePath(st.Scope, p.Path))})
 	}
 	a.println(table("  ", rows))
 }
