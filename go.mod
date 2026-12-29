@@ -1,6 +1,6 @@
 module github.com/legibet/myskills
 
-go 1.27.3
+go 1.27.5
 
 // Junctions, which myskills makes for links on Windows, report as symlinks, so
 // path resolution and directory walks follow them like symlinks elsewhere.
