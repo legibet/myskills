@@ -58,7 +58,7 @@ func TestFindInitialQuerySearchesAtOnce(t *testing.T) {
 		t.Fatalf("calls = %v", got)
 	}
 	h.contains("acme/skills")
-	if h.a.fd.typing {
+	if h.a.fd.input.Focused() {
 		t.Fatal("the results should have the focus")
 	}
 	h.press("esc", "esc") // back to the query, then to Skills
@@ -72,8 +72,8 @@ func TestFindInitialSourceFetchesAtOnce(t *testing.T) {
 	spec, _ := source.Parse("acme/skills")
 	f.fetched["acme/skills"] = &core.Fetched{Spec: spec, Candidates: []core.Candidate{{Name: "alpha", Dir: "/co/alpha"}}}
 	h := newHarness(t, f, Options{View: Find, Query: "acme/skills"}, 120, 30)
-	if got := f.called("Fetch"); len(got) != 1 || h.a.fd.typing {
-		t.Fatalf("calls = %v, typing %v", got, h.a.fd.typing)
+	if got := f.called("Fetch"); len(got) != 1 || h.a.fd.input.Focused() {
+		t.Fatalf("calls = %v, focused %v", got, h.a.fd.input.Focused())
 	}
 	h.contains("acme/skills · 1 skill", "alpha")
 }
@@ -175,8 +175,8 @@ func TestFindBrowsesSource(t *testing.T) {
 	h.contains("https://github.com/acme/skills", "enter fetch")
 	h.lacks("Browse", "No skills found")
 	h.press("enter")
-	if got := f.called("Fetch"); !slices.Equal(got, []string{"Fetch https://github.com/acme/skills.git skill="}) || h.a.fd.typing {
-		t.Fatalf("calls = %v, typing %v", got, h.a.fd.typing)
+	if got := f.called("Fetch"); !slices.Equal(got, []string{"Fetch https://github.com/acme/skills.git skill="}) || h.a.fd.input.Focused() {
+		t.Fatalf("calls = %v, focused %v", got, h.a.fd.input.Focused())
 	}
 	h.contains("acme/skills · 3 skills", "alpha", "skills/alpha", "✓ in library", "✗ conflict", "About alpha.", "Body of /co/alpha")
 
@@ -193,12 +193,12 @@ func TestFindBrowsesSource(t *testing.T) {
 	// Back in the query, the source stays: enter or ↓ return to it unfetched.
 	for _, k := range []string{"enter", "down"} {
 		h.press("esc")
-		if !h.a.fd.typing || h.a.fd.fetched == nil {
+		if !h.a.fd.input.Focused() || h.a.fd.fetched == nil {
 			t.Fatal("esc should focus the query and keep the source")
 		}
 		h.contains("enter results")
 		h.press(k)
-		if h.a.fd.typing || len(f.called("Fetch")) != 1 {
+		if h.a.fd.input.Focused() || len(f.called("Fetch")) != 1 {
 			t.Fatalf("%s should return to the source without fetching it again", k)
 		}
 	}
@@ -214,8 +214,8 @@ func TestFindQueryTakesEveryKey(t *testing.T) {
 	f := libraryFixture()
 	h := findHarness(t, f)
 	h.typeText("react best qjklh")
-	if v := h.a.fd.input.Value(); v != "react best qjklh" || !h.a.fd.typing || h.a.modal != nil {
-		t.Fatalf("query %q, typing %v", v, h.a.fd.typing)
+	if v := h.a.fd.input.Value(); v != "react best qjklh" || !h.a.fd.input.Focused() || h.a.modal != nil {
+		t.Fatalf("query %q, focused %v", v, h.a.fd.input.Focused())
 	}
 
 	// enter or ↓ go to the results; esc, h, ←, / and ↑ on the first row
@@ -225,16 +225,16 @@ func TestFindQueryTakesEveryKey(t *testing.T) {
 	h.fire()
 	for _, k := range []string{"esc", "h", "left", "/", "up"} {
 		h.press("down")
-		if h.a.fd.typing {
+		if h.a.fd.input.Focused() {
 			t.Fatal("down should focus the results")
 		}
 		h.press(k)
-		if !h.a.fd.typing || h.a.view != Find {
+		if !h.a.fd.input.Focused() || h.a.view != Find {
 			t.Fatalf("%s in the results should focus the query", k)
 		}
 	}
 	h.press("enter")
-	if h.a.fd.typing {
+	if h.a.fd.input.Focused() {
 		t.Fatal("enter should focus the results")
 	}
 	h.press("esc", "esc")
@@ -249,8 +249,8 @@ func TestFindPasteOverResultsStartsANewQuery(t *testing.T) {
 	h.fire()
 	h.press("enter")
 	h.send(tea.PasteMsg{Content: "acme/skills"})
-	if v := h.a.fd.input.Value(); v != "acme/skills" || !h.a.fd.typing {
-		t.Fatalf("query %q, typing %v", v, h.a.fd.typing)
+	if v := h.a.fd.input.Value(); v != "acme/skills" || !h.a.fd.input.Focused() {
+		t.Fatalf("query %q, focused %v", v, h.a.fd.input.Focused())
 	}
 	h.send(tea.PasteMsg{Content: "/x"}) // in the query, a paste inserts
 	if v := h.a.fd.input.Value(); v != "acme/skills/x" {
