@@ -23,6 +23,7 @@ A `<skill>` argument is a library path or a name. A name several library skills 
 - One line per item: `✓`, `!` or `✗`, then dim details. `✓` and `!` lines go to stdout; `✗` lines and hints go to stderr.
 - Colors follow the terminal: none when piped, and `NO_COLOR` is respected.
 - Lines state what was done or found. Next steps are suggested only with errors, skipped items and an empty library.
+- `show` displays the local date when the current version entered the library, labeled `added` or `updated`.
 - The exit code is 1 when any item failed, or was skipped for local changes. Warnings, such as disabling a skill that is not enabled, keep it 0.
 
 ## Untrusted text

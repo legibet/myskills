@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"testing"
@@ -661,7 +662,12 @@ func TestCheckAndUpdate(t *testing.T) {
 	proj := e.project()
 	e.ok(proj, "enable", "tdd", "--copy", "-a", "universal")
 
-	r := e.ok(proj, "check")
+	r := e.ok(proj, "show", "tdd")
+	if !regexp.MustCompile(`(?m)^  added +\d{4}-\d{2}-\d{2}$`).MatchString(r.out) {
+		t.Errorf("show lacks the add date:\n%s", r.out)
+	}
+
+	r = e.ok(proj, "check")
 	contains(t, r.out, "Checked 2 skills: 2 up to date.")
 
 	writeSkill(t, filepath.Join(src, "tdd"), "tdd", "new body")
@@ -681,6 +687,11 @@ func TestCheckAndUpdate(t *testing.T) {
 	body, err := os.ReadFile(filepath.Join(proj, ".agents/skills/tdd/SKILL.md"))
 	if err != nil || !strings.Contains(string(body), "new body") {
 		t.Errorf("copy not refreshed: %s %v", body, err)
+	}
+
+	r = e.ok(proj, "show", "tdd")
+	if !regexp.MustCompile(`(?m)^  updated +\d{4}-\d{2}-\d{2}$`).MatchString(r.out) {
+		t.Errorf("show lacks the update date:\n%s", r.out)
 	}
 
 	r = e.ok(proj, "update")

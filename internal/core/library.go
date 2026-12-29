@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/legibet/myskills/internal/skill"
 	"github.com/legibet/myskills/internal/source"
@@ -37,6 +38,18 @@ func (s Skill) Valid() bool {
 // Updatable reports whether the skill has a source to update from.
 func (s Skill) Updatable() bool {
 	return s.Record != nil && !s.Linked
+}
+
+// VersionDate describes when the current version entered the library, in local time.
+func (s Skill) VersionDate() (label string, date time.Time) {
+	if !s.Updatable() || s.Record.UpdatedAt.IsZero() {
+		return "", time.Time{}
+	}
+	label = "Updated"
+	if s.Record.UpdatedAt.Equal(s.Record.InstalledAt) {
+		label = "Added"
+	}
+	return label, s.Record.UpdatedAt.Local()
 }
 
 // SourceLabel is a short description of where the skill came from:

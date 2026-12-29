@@ -7,7 +7,7 @@
 - A header, a body and a footer, separated by blank lines. The header makes the active scope prominent (the project's path, or `global`) and summarizes the other scope (`global 3`).
 - The body is a list beside a preview at 100 columns or more, and the list alone when narrower. It resizes live.
 - The reader opens the highlighted row's preview full screen, in both layouts, and keeps the row actions that leave the skill in view. It closes when its row leaves the list (for example, a skill disabled on the Enabled tab).
-- The preview shows the name, the source line, the state in the active scope, notes (invalid, broken, conflicts, local changes, outdated copies, the update check), `Enabled in <scopes>`, then SKILL.md: the description, the optional frontmatter fields that are set, and the rendered body. Find and the add picker preview SKILL.md the same way.
+- The preview shows the name, the source, the add or update date if recorded, the state in the active scope, notes (invalid, broken, conflicts, local changes, outdated copies, the update check), `Enabled in <scopes>`, then SKILL.md: the description, the optional frontmatter fields that are set, and the rendered body. Find and the add picker preview SKILL.md the same way.
 - The footer's help bar shows the keys that work for the highlighted row, in priority order, as many as fit, always ending with `? help` (except in text inputs). `?` shows the full help.
 - Status lines and preview notes state what happened or what is; keys are left to the help bar.
 
@@ -18,7 +18,7 @@ Rows are every library skill: a glyph, the name, the source label, flags (`outda
 - `space`: enables a skill that is off as a link for the default agents, and disables an enabled one.
 - `c`: enables a skill that is off as a copy, converts a link or mixed enablement to copies, and converts copies to links.
 - `a`: the skill's agents in the active scope, toggling a placement per agent directory. `A`: the default agents (written to config.json).
-- `u`: updates the skill: the library update, then the copy refresh in each scope. Each step asks before discarding its own local changes, and confirming forces only that step. `U`: checks every updatable skill in the background.
+- `u`: updates the skill: the library update, then the copy refresh in each scope. Each step asks before discarding its own local changes, and confirming forces only that step. `U`: checks every updatable skill in the background without installing updates. Available updates are marked on their rows.
 - `r` reloads the library, the scopes and changed SKILL.md files; this also happens when the terminal regains focus.
 - `d`: removes the skill from the library, after a confirm. `e`: edits SKILL.md in `$VISUAL` or `$EDITOR`. `s`: switches scope, when a project is available.
 - `/` filters fuzzily; tabs switch between All, Enabled and Issues. Issues lists invalid skills, broken and conflicting placements, modified copies, and unmanaged (`other`) entries; `space` there removes a broken link, and unmanaged entries are never touched.

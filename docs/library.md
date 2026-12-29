@@ -81,7 +81,9 @@ skills.sh is used only to search and preview.
 
 ## Updates
 
-`check` finds updates without changing anything:
+The skill detail shows the local date when the current version entered the library. It says `Added` while `updatedAt` equals `installedAt` and `Updated` after an update. Checking for changes and refreshing copies leave this date alone. Skills without an install record have no date.
+
+`check` finds updates without installing them:
 
 - Git skills are grouped by url and ref. `git ls-remote` gives the remote commit: `HEAD` without a ref; otherwise `refs/heads/<ref>`, then `refs/tags/<ref>` (peeled `^{}` when present).
 - The recorded commit means up to date. Otherwise the group is cloned once, as `add` does, checking out only the recorded paths, and each skill is hashed: the recorded hash means up to date (and the new commit is recorded), a different hash means an update is available, and a missing path means removed upstream.

@@ -15,7 +15,7 @@
 ## Window
 
 - One window: a sidebar with Skills, Projects, Find and Agents beside the page; `⌘1`–`⌘4` choose a page and `⌘F` focuses its search field and selects its query, so typing replaces it. A page opens as the pointer goes down on it, and opening it gives the keyboard to its list, or to Find's field. On macOS the title bar is hidden and the window controls sit over the sidebar, which shows the sidebar material.
-- Skills' sidebar badge counts the updates the last check found; Projects' counts the places that need attention (outdated or modified copies, broken links).
+- The Projects badge counts the places that need attention (outdated or modified copies, broken links).
 - A page is a list beside a detail, with a divider that drags; Agents is one column. The list's bar, as tall as the title bar, names the page with a count line and holds the page's actions. The detail's bar holds the actions on what it shows: icon buttons with tooltips, then the primary action. Groups of rows are cards with hairline separators, and menus are native.
 - The page chosen in the sidebar and the row chosen in a list are the same gray, with or without the keyboard, and what the pointer is over is a lighter one. Focus shows only when Tab moves it: a ring on the list, the accent on the sidebar's page. In an inactive window every accent fades to gray, as in native apps.
 - Light and dark mode, and the accent, follow the system. Text sizes are steps from the system's body size times the desktop's text scale (GNOME's and Windows's text size), and controls and rows grow with their text.
@@ -27,12 +27,13 @@ The pages show what is read in the background under a shared lock on `.lock`: th
 
 ## Skills
 
-- The list holds every library skill, filtered by a search field (name, description, source) and by `All`, `Enabled` (anywhere) or `Unused` (nowhere). A row shows the name (with its folder when names repeat, `library.md`), badges (`Invalid`, `Update`, `Outdated`, `Modified`), the source label and where the skill is enabled (`Global, 2 projects`, `Not enabled`).
-- The list's bar has `Check for Updates`, which checks every updatable skill with progress, and `Update All` while the check found updates.
-- The detail shows the name, description, source (a link to the repository page for git sources) and library path. Its bar has Reveal in Finder, Open SKILL.md and Remove from Library… as icon buttons, then `Update` for a skill that can update or has outdated copies; `Update` is the primary action while the last check found an update. Notes say why the skill is invalid, that the library copy has local changes, that it was removed upstream, or that the check failed.
+- The list holds every library skill, filtered by a search field (name, description, source) and by `All`, `Enabled` (anywhere) or `Unused` (nowhere). A row shows the name (with its folder when names repeat, `library.md`), badges (`Invalid`, `Outdated`, `Modified`), the source label and where the skill is enabled (`Global, 2 projects`, `Not enabled`).
+- The refresh icon in the list's bar updates the whole library in one click, regardless of the search or filter. The line under Skills shows progress, then the number of skills updated or that all are up to date. The result stays until the next batch or the app closes.
+- The detail shows the name, description, source (a link to the repository page for git sources), library path and date added or last updated (`library.md`). Its bar has Reveal in Finder, Open SKILL.md and Remove from Library… as icon buttons, then `Update` for a skill with a source or `Refresh Copies` for a skill with outdated copies and no update source. Notes flag invalid skills and local edits.
 - `Enabled in` has a row for Global, always, and one per project that has the skill, then `Enable in Project…`: a menu of the known projects that don't have it, and `Choose Folder…`, resolved as a project scope (`enabling.md`).
 - Then SKILL.md: the optional frontmatter fields that are set and the rendered body, which is selectable and whose links open in the browser.
-- `Update` is the TUI's `u`: check, update the library, then refresh the skill's outdated copies in every place, each step asking before it discards local changes. `Update All` applies every update found, then refreshes the outdated copies of the updated skills.
+- `Update` is the TUI's `u`: check, update the library, then refresh the skill's outdated copies in every place, each step asking before it discards local changes. The button briefly shows the result, or a toast does if the button is no longer in view.
+- `Update All Skills` checks and installs in one pass, then refreshes the outdated copies of the updated skills. It skips local edits and reports skips and failures together. Only individual updates offer to discard edits.
 
 ## Placement rows
 
@@ -62,7 +63,7 @@ Every agent with its project and global directories. A switch makes an agent a d
 
 ## Feedback and work
 
-- A change shows in place. Errors open an alert naming what failed. Warnings (such as the git exclude) and outcomes where nothing changed ("tdd is up to date") show in a toast.
+- A change shows in place. Errors open an alert naming what failed. Warnings (such as a failure to update the git exclude) show in a toast.
 - A skill or a place takes one change at a time, and the change holds until the read after it completes, so no control ever shows the state from before the change; a switch or check box shows what it was set to meanwhile. Work running past 300 ms disables those controls with a spinner; sooner, the spinner would only flicker.
 - Quitting cancels network work, waits for changes and reloads in flight, and skips follow-up reloads or UI updates after cancellation.
-- The app's own updates are mygo's updater plugin, with a window of its own (`release.md`); `Check for Updates…` is in the app menu on macOS and in Help elsewhere. `Check for Updates` on Skills is about the skills.
+- The app's own updates are mygo's updater plugin, with a window of its own (`release.md`); `Check for Updates…` is in the app menu on macOS and in Help elsewhere.
