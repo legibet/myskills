@@ -181,6 +181,18 @@ func (a *app) start(o op, force bool) {
 	})
 }
 
+// isBusy reports whether work is running on key, to disable its controls at
+// once.
+func (a *app) isBusy(key string) func() bool {
+	return func() bool { return a.busy.Has(key) }
+}
+
+// showsWork reports whether work on key has run past busyDelay, to show a
+// spinner without flickering on fast changes.
+func (a *app) showsWork(key string) func() bool {
+	return func() bool { return a.working.Has(key) }
+}
+
 // toggle is the signal of a switch or a check box showing on. What the user
 // sets it to stays while the change that starts on key runs or waits to be
 // confirmed; then it shows on again, which a change refused or failed left

@@ -2,6 +2,7 @@ package core
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -41,7 +42,10 @@ func (sc Scope) String() string {
 // ProjectScope resolves the project containing dir (docs/enabling.md): its git
 // work tree root, or dir itself outside git. The home directory and the
 // filesystem root are ErrNoProject.
-func (s *Service) ProjectScope(dir string) (Scope, error) {
+func (s *Service) ProjectScope(ctx context.Context, dir string) (Scope, error) {
+	if err := ctx.Err(); err != nil {
+		return Scope{}, err
+	}
 	abs, err := filepath.Abs(dir)
 	if err != nil {
 		return Scope{}, err
@@ -53,7 +57,7 @@ func (s *Service) ProjectScope(dir string) (Scope, error) {
 	if !info.IsDir() {
 		return Scope{}, fmt.Errorf("%s is not a folder", abs)
 	}
-	root, err := git.Toplevel(abs)
+	root, err := git.Toplevel(ctx, abs)
 	switch {
 	case err == nil:
 	case errors.Is(err, git.ErrNotRepo), errors.Is(err, git.ErrNotFound):

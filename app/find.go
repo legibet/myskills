@@ -267,7 +267,7 @@ func (a *app) findRowView(row findRow, r ui.ListRow) {
 					return
 				}
 				button("Add").Label("Add " + row.name).Style(smallPush).
-					Disabled(a.stale).OnClick(func() { a.add(row) })
+					Disabled(func() bool { return a.stale() || a.busy.Has(row.key) }).OnClick(func() { a.add(row) })
 			})
 		})
 	})
@@ -340,6 +340,7 @@ func (a *app) sourceBar() {
 				toolSpinner("Working")
 			case sourceLink:
 				button("Link Folder").Style(smallPush).
+					Disabled(a.isBusy(linkKey(v.folder))).
 					Tooltip("Add the folder to the library as a link: its skills stay where they are").
 					OnClick(func() { a.linkFolder(v.folder) })
 			case sourceLinked:
@@ -396,7 +397,7 @@ func (a *app) findDetail(key string, get func() findRow) {
 			ui.Dynamic(func() {
 				switch r := row.Get(); r.state {
 				case "":
-					primary("Add to Library").Disabled(a.stale).OnClick(func() { a.add(row.Peek()) })
+					primary("Add to Library").Disabled(func() bool { return a.stale() || a.busy.Has(key) }).OnClick(func() { a.add(row.Peek()) })
 				case stateAdded, stateInLibrary:
 					tag(r.state, stateColor(r.state))
 					button("Show in Skills").Style(s.Margin(0, 0, 0, 6)).OnClick(func() { a.show(r.path) })

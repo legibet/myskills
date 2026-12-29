@@ -36,7 +36,7 @@ func (a *app) placementCard(rows func() []placement, lead func(*ui.Store[placeme
 				ui.Show(row.Select(func(p *placement) bool { return p.enabled() }), func() {
 					ui.Row().Style(s.Gap(4), s.Align(s.Center), s.MinWidth(0)).Children(func() { a.placementControls(row) })
 				}, func() {
-					button("Enable").Style(smallPush).Disabled(a.showsWork(row.Peek().skill.Path)).OnClick(func() {
+					button("Enable").Style(smallPush).Disabled(a.isBusy(row.Peek().skill.Path)).OnClick(func() {
 						p := row.Peek()
 						a.enable(p.scope, p.skill, core.EnableOptions{Mode: core.Link})
 					})
@@ -64,7 +64,8 @@ func stateTags(row *ui.Store[placement]) {
 // its copies, the mode, the agents, and disabling.
 func (a *app) placementControls(row *ui.Store[placement]) {
 	key := row.Peek().skill.Path
-	busy := a.showsWork(key)
+	busy := a.isBusy(key)
+	working := a.showsWork(key)
 	ui.Show(row.Select(func(p *placement) bool { return p.how.Outdated() }), func() {
 		button("Refresh").Style(smallPush, s.Margin(0, 4)).Disabled(busy).OnClick(func() {
 			p := row.Peek()
@@ -73,14 +74,9 @@ func (a *app) placementControls(row *ui.Store[placement]) {
 	})
 	a.modeMenu(row, busy)
 	a.agentsPopover(row, busy)
-	ui.Show(busy, func() { toolSpinner("Working") }, func() {
-		toolButton(iconDisable, "Disable in "+placeName(row.Peek().scope)).OnClick(func() { a.disable(row.Peek(), nil) })
+	ui.Show(working, func() { toolSpinner("Working") }, func() {
+		toolButton(iconDisable, "Disable in "+placeName(row.Peek().scope)).Disabled(busy).OnClick(func() { a.disable(row.Peek(), nil) })
 	})
-}
-
-// showsWork reports whether the controls of key show the work on it.
-func (a *app) showsWork(key string) func() bool {
-	return func() bool { return a.working.Has(key) }
 }
 
 // placeLead is a placement's lead on Skills: the place.

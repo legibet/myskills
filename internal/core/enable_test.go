@@ -131,7 +131,7 @@ func TestWorktreeSharedExclude(t *testing.T) {
 	main := e.project("main", true)
 	wtDir := e.path("wt")
 	runGit(t, main.Root, "worktree", "add", "-q", "-b", "wt", wtDir)
-	wt, err := e.svc.ProjectScope(wtDir)
+	wt, err := e.svc.ProjectScope(t.Context(), wtDir)
 	if err != nil || wt.Root != wtDir {
 		t.Fatalf("worktree scope = %v, %v", wt, err)
 	}

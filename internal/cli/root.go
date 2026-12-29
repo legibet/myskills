@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"slices"
@@ -80,7 +81,7 @@ func (a *app) scope(global bool, dir string) (core.Scope, error) {
 	if err != nil {
 		return core.Scope{}, err
 	}
-	sc, err := svc.ProjectScope(dir)
+	sc, err := svc.ProjectScope(context.Background(), dir)
 	if errors.Is(err, core.ErrNoProject) {
 		return core.Scope{}, withHint(err, "Use -g for the global scope, or -C <dir> to pick a project.")
 	}

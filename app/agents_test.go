@@ -40,6 +40,41 @@ func TestDefaultAgents(t *testing.T) {
 	}
 }
 
+func TestRapidDefaultAgentToggleBlocked(t *testing.T) {
+	h := newHarness(t)
+	if err := h.svc.AddAgent(agent.Agent{ID: "grok", Name: "Grok", Project: ".grok/skills"}); err != nil {
+		t.Fatal(err)
+	}
+	h.start()
+	h.click("Agents")
+
+	if err := h.tt.Click("Default for Universal"); err != nil {
+		t.Fatal(err)
+	}
+	if !h.a.busy.PeekHas(agentsKey) {
+		t.Fatal("agentsKey not busy immediately after click")
+	}
+	if h.a.working.PeekHas(agentsKey) {
+		t.Fatal("working set before busyDelay elapsed")
+	}
+	h.wantNo("Working")
+
+	if err := h.tt.Click("Default for Grok"); err != nil {
+		t.Fatal(err)
+	}
+	if h.tt.Checked("Default for Grok") {
+		t.Fatal("disabled sibling switch flipped visually within busyDelay")
+	}
+
+	h.settle()
+	if got := h.defaults(); !slices.Equal(got, []string{"claude-code"}) {
+		t.Fatalf("defaults = %v, want [claude-code]", got)
+	}
+	if h.tt.Checked("Default for Grok") {
+		t.Fatal("Grok switch stayed checked after settle")
+	}
+}
+
 func TestAddAndRemoveAgent(t *testing.T) {
 	h := newHarness(t)
 	h.add(h.repo("pack", map[string]string{"review": "skills/review"}))

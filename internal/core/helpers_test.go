@@ -142,7 +142,7 @@ func (e *env) project(name string, withGit bool) Scope {
 		writeFile(e.t, filepath.Join(dir, "README.md"), "project\n")
 		commitAll(e.t, dir, "init")
 	}
-	sc, err := e.svc.ProjectScope(dir)
+	sc, err := e.svc.ProjectScope(e.t.Context(), dir)
 	if err != nil {
 		e.t.Fatal(err)
 	}

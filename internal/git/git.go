@@ -145,8 +145,8 @@ func RemoteCommit(ctx context.Context, url, ref string) (string, error) {
 }
 
 // Toplevel returns the root of the work tree containing dir, or ErrNotRepo.
-func Toplevel(dir string) (string, error) {
-	out, err := runIn(dir, "rev-parse", "--show-toplevel")
+func Toplevel(ctx context.Context, dir string) (string, error) {
+	out, err := runIn(ctx, dir, "rev-parse", "--show-toplevel")
 	if err != nil {
 		return "", err
 	}
@@ -159,7 +159,7 @@ func Toplevel(dir string) (string, error) {
 // GitPath resolves `git rev-parse --git-path name` for the repository
 // containing dir, as an absolute path.
 func GitPath(dir, name string) (string, error) {
-	out, err := runIn(dir, "rev-parse", "--git-path", name)
+	out, err := runIn(context.Background(), dir, "rev-parse", "--git-path", name)
 	if err != nil {
 		return "", err
 	}
@@ -174,7 +174,7 @@ func GitPath(dir, name string) (string, error) {
 // Worktrees returns the root of every work tree of the repository containing
 // dir, including dir's own.
 func Worktrees(dir string) ([]string, error) {
-	out, err := runIn(dir, "worktree", "list", "--porcelain")
+	out, err := runIn(context.Background(), dir, "worktree", "list", "--porcelain")
 	if err != nil {
 		return nil, err
 	}
@@ -193,7 +193,7 @@ func Worktrees(dir string) ([]string, error) {
 // Tracked reports whether any file at or below path is tracked in the index
 // of the work tree rooted at root.
 func Tracked(root, path string) (bool, error) {
-	out, err := runIn(root, "ls-files", "--", ":(literal)"+relTo(root, path))
+	out, err := runIn(context.Background(), root, "ls-files", "--", ":(literal)"+relTo(root, path))
 	if err != nil {
 		return false, err
 	}
@@ -250,8 +250,8 @@ func run(ctx context.Context, desc, stdin string, args ...string) (string, error
 
 // runIn runs a git subcommand in dir and reports ErrNotRepo when dir is not
 // inside a work tree.
-func runIn(dir string, args ...string) (string, error) {
-	out, err := run(context.Background(), "git "+args[0]+" in "+dir, "", append([]string{"-C", dir}, args...)...)
+func runIn(ctx context.Context, dir string, args ...string) (string, error) {
+	out, err := run(ctx, "git "+args[0]+" in "+dir, "", append([]string{"-C", dir}, args...)...)
 	if re, ok := errors.AsType[*runError](err); ok &&
 		(strings.Contains(re.stderr, "not a git repository") || strings.Contains(re.stderr, "must be run in a work tree")) {
 		return "", fmt.Errorf("%s: %w", dir, ErrNotRepo)

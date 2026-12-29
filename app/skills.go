@@ -261,8 +261,8 @@ func webURL(sk core.Skill) string {
 // skillActions are the detail bar's: its files, removing it, and Update,
 // the primary action while the last check found one.
 func (a *app) skillActions(path string, sk *ui.Memo[core.Skill]) {
-	busy := a.showsWork(path)
-	ui.Show(busy, func() { toolSpinner("Working") })
+	busy := a.isBusy(path)
+	ui.Show(a.showsWork(path), func() { toolSpinner("Working") })
 	toolButton(iconReveal, revealLabel).OnClick(func() { a.desk.reveal(sk.Peek().Dir) })
 	toolButton(iconFile, "Open SKILL.md").Disabled(func() bool { return !sk.Get().Valid() }).
 		OnClick(func() { a.desk.open(filepath.Join(sk.Peek().Dir, skill.FileName)) })
@@ -326,7 +326,7 @@ func (a *app) enabledIn(path string) {
 	})
 	a.placementCard(rows.Get, placeLead, func() {
 		ui.Row().Style(rowStyle, s.MinHeight(42)).Children(func() {
-			action(iconAdd, "Enable in Project…").Disabled(a.showsWork(path)).Menu(func(m *ui.Menu) { a.projectsMenu(m, path) })
+			action(iconAdd, "Enable in Project…").Disabled(a.isBusy(path)).Menu(func(m *ui.Menu) { a.projectsMenu(m, path) })
 		})
 	})
 }
@@ -354,12 +354,16 @@ func (a *app) projectsMenu(m *ui.Menu, path string) {
 	}
 	m.Item("Choose Folder…").OnClick(func() {
 		a.chooseFolder("Choose a project folder", func(dir string) {
-			sc, err := a.svc.ProjectScope(dir) // docs/enabling.md
-			if err != nil {
-				a.fail("Can't enable skills in "+core.Tilde(dir), err)
-				return
-			}
-			a.enable(sc, sk, core.EnableOptions{})
+			a.start(op{key: sk.Path, fail: "Can't enable skills in " + core.Tilde(dir), run: func(force bool) outcome {
+				sc, err := a.svc.ProjectScope(a.ctx, dir) // docs/enabling.md
+				if err != nil {
+					if a.ctx.Err() != nil {
+						return outcome{}
+					}
+					return outcome{err: err}
+				}
+				return resultOutcome(a.svc.Enable(sc, sk, core.EnableOptions{Force: force}))
+			}}, false)
 		})
 	})
 }
@@ -457,24 +461,26 @@ func (u *updates) keep(found *core.Updates) {
 // found, and checking again.
 func (a *app) updateActions() {
 	u := &a.updates
-	busy := a.showsWork(updatesKey)
-	ui.Show(func() bool { return u.available() > 0 && u.ready.Get() && u.checking.Get().total == 0 }, func() {
-		primary("Update All").Disabled(busy).OnClick(a.updateAll)
+	busy := a.isBusy(updatesKey)
+	working := a.showsWork(updatesKey)
+	checking := func() bool { return u.checking.Get().total > 0 }
+	ui.Show(func() bool { return u.available() > 0 && u.ready.Get() && !checking() }, func() {
+		primary("Update All").Disabled(func() bool { return busy() || checking() }).OnClick(a.updateAll)
 	})
-	ui.Show(func() bool { return u.checking.Get().total > 0 || busy() }, func() { toolSpinner("Checking for updates") }, func() {
-		toolButton(iconRefresh, "Check for Updates").Disabled(func() bool { return len(a.data.Get().lib) == 0 }).OnClick(a.checkUpdates)
+	ui.Show(func() bool { return checking() || working() }, func() { toolSpinner("Checking for updates") }, func() {
+		toolButton(iconRefresh, "Check for Updates").Disabled(func() bool { return len(a.data.Get().lib) == 0 || busy() || checking() }).OnClick(a.checkUpdates)
 	})
 }
 
 // checkUpdates checks every updatable skill (docs/library.md).
 func (a *app) checkUpdates() {
 	u := &a.updates
+	if a.busy.PeekHas(updatesKey) || u.checking.Peek().total > 0 {
+		return
+	}
 	skills := slices.DeleteFunc(slices.Clone(a.data.Peek().lib), func(sk core.Skill) bool { return !sk.Updatable() })
 	if len(skills) == 0 {
 		a.toast("No skill has a source to update from")
-		return
-	}
-	if u.checking.Peek().total > 0 {
 		return
 	}
 	u.checking.Set(progress{total: len(skills)})
@@ -562,9 +568,16 @@ func (a *app) update(sk core.Skill) {
 // with local changes are skipped, as the CLI's update does; updating one
 // alone asks whether to discard them.
 func (a *app) updateAll() {
+	u := &a.updates
+	if a.busy.PeekHas(updatesKey) || u.checking.Peek().total > 0 {
+		return
+	}
 	// The work takes the check's checkouts, and removes them when done.
-	found := a.updates.checkouts.Swap(nil)
-	a.updates.ready.Set(false)
+	found := u.checkouts.Swap(nil)
+	u.ready.Set(false)
+	if found == nil {
+		return
+	}
 	var paths []string
 	for path, ch := range a.updates.checks.Peek() {
 		if ch.State == core.Available {

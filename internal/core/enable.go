@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -259,7 +260,7 @@ func repoRoot(sc Scope) (string, []string) {
 	if sc.IsGlobal() {
 		return "", nil
 	}
-	root, err := git.Toplevel(sc.Root)
+	root, err := git.Toplevel(context.Background(), sc.Root)
 	switch {
 	case err == nil:
 		return realPath(root), nil

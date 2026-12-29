@@ -49,7 +49,7 @@ func (a *app) agentsView() {
 // agentRow is an agent: its directories, whether it is a default, and
 // removing it when it is custom.
 func (a *app) agentRow(ag agent.Agent) {
-	busy := a.showsWork(agentsKey)
+	busy := a.isBusy(agentsKey)
 	isDefault := func() bool { return slices.Contains(a.data.Get().defaults, ag.ID) }
 	last := func() bool { return isDefault() && len(a.data.Get().defaults) == 1 }
 	ui.Row().Style(rowStyle, s.Padding(12, 14), s.Gap(16)).Children(func() {

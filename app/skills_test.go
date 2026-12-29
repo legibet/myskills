@@ -3,13 +3,17 @@ package main
 import (
 	"image/color"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/legibet/myskills/internal/agent"
 	"github.com/legibet/myskills/internal/core"
 )
 
@@ -468,4 +472,214 @@ func TestSidebarPress(t *testing.T) {
 	if got := h.a.find.query.Peek(); got != "tdd" {
 		t.Errorf("Find's field holds %q after typing, want the keyboard in it", got)
 	}
+}
+
+func TestRapidPlacementCheckboxToggleBlocked(t *testing.T) {
+	h := newHarness(t)
+	if err := h.svc.AddAgent(agent.Agent{ID: "grok", Name: "Grok", Project: ".grok/skills"}); err != nil {
+		t.Fatal(err)
+	}
+	h.add(h.repo("pack", map[string]string{"review": "skills/review"}))
+	proj := h.project("web")
+	h.enable(proj, "review", core.EnableOptions{Agents: []string{"universal"}})
+	h.start()
+
+	h.click("Universal")
+	if err := h.tt.Click("Claude Code"); err != nil {
+		t.Fatal(err)
+	}
+	if !h.a.busy.PeekHas("review") {
+		t.Fatal("review not busy immediately after checkbox click")
+	}
+	if h.a.working.PeekHas("review") {
+		t.Fatal("working set before busyDelay elapsed")
+	}
+	h.wantNo("Working")
+
+	if err := h.tt.Click("Grok"); err != nil {
+		t.Fatal(err)
+	}
+	if h.tt.Checked("Grok") {
+		t.Fatal("disabled placement checkbox flipped visually within busyDelay")
+	}
+
+	h.settle()
+	e := h.status(proj).Enablements[0]
+	if got := e.Agents(); !slices.Equal(got, []string{"universal", "claude-code"}) {
+		t.Fatalf("agents = %v, want [universal claude-code]", got)
+	}
+}
+
+func TestUpdateAllBlocksConcurrentCheckAndCheckoutLeak(t *testing.T) {
+	h := newHarness(t)
+	t.Setenv("TMPDIR", h.path())
+	t.Setenv("TMP", h.path())
+	h.add(h.repo("pack", map[string]string{"review": "skills/review"}))
+	writeSkill(t, h.path("pack", "skills", "review"), "review", "Use review.", "Body v2.")
+	commitAll(t, h.path("pack"))
+	h.start()
+
+	h.click("Check for Updates")
+	h.want("Update All")
+
+	if err := h.tt.Click("Update All"); err != nil {
+		t.Fatal(err)
+	}
+	if !h.a.busy.PeekHas(updatesKey) {
+		t.Fatal("updatesKey not busy immediately after clicking Update All")
+	}
+	if h.a.working.PeekHas(updatesKey) {
+		t.Fatal("working set before busyDelay elapsed")
+	}
+	h.wantNo("Checking for updates")
+
+	// Clicking Check for Updates within 300ms must not start a concurrent check.
+	if err := h.tt.Click("Check for Updates"); err != nil {
+		t.Fatal(err)
+	}
+	if c := h.a.updates.checking.Peek(); c.total != 0 {
+		t.Fatalf("concurrent check started while Update All was busy: %+v", c)
+	}
+	h.settle()
+
+	// Invoking updateAll while updatesKey is busy must not clear staged checkouts.
+	writeSkill(t, h.path("pack", "skills", "review"), "review", "Use review.", "Body v3.")
+	commitAll(t, h.path("pack"))
+	h.click("Check for Updates")
+	staged := h.a.updates.checkouts.Load()
+	if staged == nil {
+		t.Fatal("expected staged checkouts after Check for Updates")
+	}
+	h.a.busy.Add(updatesKey)
+	h.a.updateAll()
+	if got := h.a.updates.checkouts.Load(); got != staged {
+		t.Fatal("updateAll cleared staged checkouts while updatesKey was busy")
+	}
+	if !h.a.updates.ready.Peek() {
+		t.Fatal("updateAll cleared ready flag while updatesKey was busy")
+	}
+	h.a.busy.Delete(updatesKey)
+	h.a.close()
+
+	if left, _ := filepath.Glob(h.path("myskills-update-*")); len(left) != 0 {
+		t.Errorf("leaked temporary checkouts: %v", left)
+	}
+}
+
+func TestChooseFolderResolvesOffMainThreadAndCancels(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX shell script")
+	}
+	realGit, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("git not installed")
+	}
+
+	t.Run("off main thread", func(t *testing.T) {
+		h := newHarness(t)
+		h.add(h.repo("pack", map[string]string{"review": "skills/review"}))
+		proj := h.project("web")
+		h.start()
+
+		bin := h.path("bin")
+		started := filepath.Join(bin, "started")
+		release := filepath.Join(bin, "release")
+		script := "#!/bin/sh\n" +
+			"case \"$*\" in\n" +
+			"  *\"rev-parse --show-toplevel\"*)\n" +
+			"    : > '" + started + "'\n" +
+			"    while [ ! -f '" + release + "' ]; do sleep 0.02; done\n" +
+			"    ;;\n" +
+			"esac\n" +
+			"exec '" + realGit + "' \"$@\"\n"
+		mkdirAll(t, bin)
+		if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+		h.folder = proj.Root
+		if err := h.tt.Click("Enable in Project…"); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.tt.ChooseMenuItem("Choose Folder…"); err != nil {
+			t.Fatal(err)
+		}
+
+		// Pump UI frames while git rev-parse is blocked; the UI thread must stay responsive.
+		deadline := time.Now().Add(5 * time.Second)
+		for {
+			h.tt.Frame()
+			if _, err := os.Stat(started); err == nil {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("ProjectScope did not invoke git rev-parse in background")
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		if !h.a.busy.PeekHas("review") {
+			t.Fatal("review not marked busy while ProjectScope runs")
+		}
+
+		writeFile(t, release, "")
+		h.settle()
+		if got := h.enabled(proj); !slices.Equal(got, []string{"review"}) {
+			t.Fatalf("project = %v, want [review]", got)
+		}
+	})
+
+	t.Run("cancels on close", func(t *testing.T) {
+		h := newHarness(t)
+		h.add(h.repo("pack", map[string]string{"review": "skills/review"}))
+		proj := h.project("web")
+		h.start()
+
+		bin := h.path("bin")
+		started := filepath.Join(bin, "started")
+		script := "#!/bin/sh\n" +
+			"case \"$*\" in\n" +
+			"  *\"rev-parse --show-toplevel\"*)\n" +
+			"    : > '" + started + "'\n" +
+			"    exec sleep 30\n" +
+			"    ;;\n" +
+			"esac\n" +
+			"exec '" + realGit + "' \"$@\"\n"
+		mkdirAll(t, bin)
+		if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+		h.folder = proj.Root
+		if err := h.tt.Click("Enable in Project…"); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.tt.ChooseMenuItem("Choose Folder…"); err != nil {
+			t.Fatal(err)
+		}
+
+		deadline := time.Now().Add(5 * time.Second)
+		for {
+			h.tt.Frame()
+			if _, err := os.Stat(started); err == nil {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("ProjectScope did not invoke git rev-parse in background")
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+
+		closed := make(chan struct{})
+		go func() {
+			h.a.close()
+			close(closed)
+		}()
+		select {
+		case <-closed:
+		case <-time.After(5 * time.Second):
+			t.Fatal("app.close() hung waiting on blocked git rev-parse subprocess")
+		}
+	})
 }

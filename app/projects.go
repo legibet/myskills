@@ -94,9 +94,9 @@ func (a *app) placeDetail(sc core.Scope) {
 	place := derive(func() place { return a.data.Get().place(sc) })
 	readable := func() bool { return place.Get().err == nil }
 	key := "place:" + sc.Root
-	busy := a.showsWork(key)
+	busy := a.isBusy(key)
 	detailBar(func() {
-		ui.Show(busy, func() { toolSpinner("Working") })
+		ui.Show(a.showsWork(key), func() { toolSpinner("Working") })
 		if !sc.IsGlobal() {
 			toolButton(iconReveal, revealLabel).OnClick(func() { a.desk.reveal(sc.Root) })
 		}
@@ -197,7 +197,7 @@ func (a *app) brokenLink(sc core.Scope, p core.Placement) {
 	ui.Row().Style(rowStyle).Children(func() {
 		glyph(iconWarning, 16).Style(s.TextColor(s.Palette.Danger)).Tooltip("Links to " + p.Skill + ", which the library no longer has")
 		rowText(p.Name, core.Tilde(p.Path), nil)
-		button("Remove").Style(smallPush).Disabled(a.showsWork("broken:" + p.Path)).OnClick(func() { a.removeBroken(sc, p) })
+		button("Remove").Style(smallPush).Disabled(a.isBusy("broken:" + p.Path)).OnClick(func() { a.removeBroken(sc, p) })
 	})
 }
 

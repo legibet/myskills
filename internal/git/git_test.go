@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // setup isolates git from the user's configuration.
@@ -310,7 +311,7 @@ func TestNotInstalled(t *testing.T) {
 	if _, err := RemoteCommit(t.Context(), "file:///x", ""); !errors.Is(err, ErrNotFound) {
 		t.Errorf("RemoteCommit error = %v, want ErrNotFound", err)
 	}
-	if _, err := Toplevel(t.TempDir()); !errors.Is(err, ErrNotFound) {
+	if _, err := Toplevel(t.Context(), t.TempDir()); !errors.Is(err, ErrNotFound) {
 		t.Errorf("Toplevel error = %v, want ErrNotFound", err)
 	}
 }
@@ -323,7 +324,7 @@ func TestToplevel(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, dir := range []string{repo, sub} {
-		got, err := Toplevel(dir)
+		got, err := Toplevel(t.Context(), dir)
 		if err != nil || got != repo {
 			t.Errorf("Toplevel(%s) = %q, %v; want %q", dir, got, err, repo)
 		}
@@ -332,9 +333,51 @@ func TestToplevel(t *testing.T) {
 	bare := tempDir(t)
 	gitT(t, bare, "init", "-q", "--bare")
 	for _, dir := range []string{tempDir(t), filepath.Join(repo, ".git"), bare} {
-		if _, err := Toplevel(dir); !errors.Is(err, ErrNotRepo) {
+		if _, err := Toplevel(t.Context(), dir); !errors.Is(err, ErrNotRepo) {
 			t.Errorf("Toplevel(%s) error = %v, want ErrNotRepo", dir, err)
 		}
+	}
+}
+
+func TestToplevelCancel(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX shell script")
+	}
+	bin := tempDir(t)
+	started := filepath.Join(bin, "started")
+	script := "#!/bin/sh\n: > '" + started + "'\nexec sleep 30\n"
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, err := Toplevel(ctx, tempDir(t))
+		done <- err
+	}()
+
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if _, err := os.Stat(started); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("fake git did not start")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	cancel()
+
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("error = %v, want context.Canceled", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Toplevel did not terminate after context cancellation")
 	}
 }
 

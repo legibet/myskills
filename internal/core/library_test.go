@@ -702,32 +702,37 @@ func TestRemoveCleansPlacementsInAllScopes(t *testing.T) {
 
 func TestProjectScope(t *testing.T) {
 	e := newEnv(t)
-	_, err := e.svc.ProjectScope(e.home)
+	_, err := e.svc.ProjectScope(t.Context(), e.home)
 	wantErr(t, err, ErrNoProject, "home")
-	_, err = e.svc.ProjectScope(string(filepath.Separator))
+	_, err = e.svc.ProjectScope(t.Context(), string(filepath.Separator))
 	wantErr(t, err, ErrNoProject)
 
 	// The home directory seen through a symlink is still the home directory.
 	symlink(t, e.home, e.path("home-link"))
-	_, err = e.svc.ProjectScope(e.path("home-link"))
+	_, err = e.svc.ProjectScope(t.Context(), e.path("home-link"))
 	wantErr(t, err, ErrNoProject)
 
 	sc := e.project("repo", true)
 	sub := filepath.Join(sc.Root, "a", "b")
 	mkdirAll(t, sub)
-	got, err := e.svc.ProjectScope(sub)
+	got, err := e.svc.ProjectScope(t.Context(), sub)
 	if err != nil || got.Root != e.path("repo") {
 		t.Errorf("ProjectScope(sub) = %v, %v", got, err)
 	}
 
 	plain := e.path("plain")
 	mkdirAll(t, plain)
-	if got, err := e.svc.ProjectScope(plain); err != nil || got.Root != plain {
+	if got, err := e.svc.ProjectScope(t.Context(), plain); err != nil || got.Root != plain {
 		t.Errorf("ProjectScope(plain) = %v, %v", got, err)
 	}
-	if _, err := e.svc.ProjectScope(e.path("missing")); err == nil {
+	if _, err := e.svc.ProjectScope(t.Context(), e.path("missing")); err == nil {
 		t.Error("missing dir accepted")
 	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	_, err = e.svc.ProjectScope(ctx, plain)
+	wantErr(t, err, context.Canceled)
 
 	if Global.String() != "global" || (Scope{Root: filepath.Join(e.home, "p")}).String() != filepath.Join("~", "p") {
 		t.Errorf("String: %s %s", Global, Scope{Root: filepath.Join(e.home, "p")})

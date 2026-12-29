@@ -262,7 +262,7 @@ func (h *harness) project(name string) core.Scope {
 	gitInit(h.t, dir)
 	writeFile(h.t, filepath.Join(dir, "README.md"), "project\n")
 	commitAll(h.t, dir)
-	sc, err := h.svc.ProjectScope(dir)
+	sc, err := h.svc.ProjectScope(h.t.Context(), dir)
 	if err != nil {
 		h.t.Fatal(err)
 	}
