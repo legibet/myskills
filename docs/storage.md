@@ -5,7 +5,7 @@
   skills/             the library
   config.json         preferences, hand-editable
   lock.json           records MySkills maintains
-  .lock               the inter-process mutation lock
+  .lock               the inter-process lock (exclusive for mutations, shared for reads)
 ```
 
 None of these files has to exist; a missing file means the defaults.
@@ -60,6 +60,8 @@ None of these files has to exist; a missing file means the defaults.
 
 ## Mutations
 
-- Every mutation holds an exclusive lock on `.lock` (flock; LockFileEx on Windows) while it loads lock.json, changes the filesystem and saves lock.json through a temp file and a rename. Network work happens before the lock is taken, and its results are revalidated under the lock.
+- Every mutation holds an exclusive lock on `.lock` (`flock` on Unix; `LockFileEx` on Windows). Lock-file mutations load `lock.json`, change the filesystem and save `lock.json` atomically; config-only mutations (`SetDefaultAgents`, `AddAgent`) hold `.lock` and save `config.json` without rewriting `lock.json`. Network work happens before the lock is taken, and its results are revalidated under the lock.
+- Multi-step reads (such as desktop app reloads) hold a shared lock on `.lock` (`LOCK_SH` on Unix; shared `LockFileEx` on Windows) so concurrent readers do not block each other while never observing torn state during a mutation.
+- Atomic writes (`config.json`, `lock.json` and `.git/info/exclude`) resolve symlinks (including dangling ones, with a cycle limit) so symlinks stay intact, preserve the existing target's permissions (defaulting to `0644` for new files), write and sync a temp file in the target's directory, rename it into place and sync the parent directory on POSIX platforms.
 - A lock.json or config.json that cannot be read, or that has a newer version, stops every mutation with an error. MySkills never resets it.
 - If the filesystem changes succeed but saving lock.json fails, the error is reported. Links stay correct, because status derives them from the filesystem; a copy that lost its record shows as `other`.

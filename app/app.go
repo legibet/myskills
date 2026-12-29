@@ -30,7 +30,7 @@ type app struct {
 
 	ctx    context.Context // canceled on quit: network work stops
 	cancel context.CancelFunc
-	work   sync.WaitGroup // changes in flight, which quitting waits for
+	work   sync.WaitGroup // changes and reloads in flight, which quitting waits for
 
 	data    *ui.Signal[*data]
 	reading bool
@@ -69,8 +69,8 @@ func newApp(svc *core.Service, desk desktop) *app {
 	return a
 }
 
-// close stops network work, waits for the changes in flight and removes the
-// temporary checkouts: the app is quitting.
+// close stops network work, waits for changes and reloads in flight and
+// removes the temporary checkouts: the app is quitting.
 func (a *app) close() {
 	a.cancel()
 	a.work.Wait()
@@ -89,6 +89,9 @@ func derive[T any](fn func() T) *ui.Memo[T] {
 // read meanwhile. A reload asked for while one runs follows it. then runs
 // once a read started after the call completes.
 func (a *app) reload(then ...func()) {
+	if a.ctx.Err() != nil {
+		return
+	}
 	a.waiting = append(a.waiting, then...)
 	if a.reading {
 		a.again = true
@@ -97,10 +100,18 @@ func (a *app) reload(then ...func()) {
 	a.reading = true
 	done := a.waiting
 	a.waiting = nil
-	go func() {
+	a.work.Go(func() {
 		d, err := read(a.svc)
+		if a.ctx.Err() != nil {
+			return
+		}
 		a.c.Post(func() {
 			a.reading = false
+			if a.ctx.Err() != nil {
+				a.again = false
+				a.waiting = nil
+				return
+			}
 			if err != nil {
 				a.fail("Couldn't read the library", err)
 			} else {
@@ -114,7 +125,7 @@ func (a *app) reload(then ...func()) {
 				a.reload()
 			}
 		})
-	}()
+	})
 }
 
 // outcome is what a piece of work did, beyond the changes the next read

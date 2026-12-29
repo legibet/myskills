@@ -343,3 +343,231 @@ func TestAcquire(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestWriteFileAtomicSymlinkAndPermissions(t *testing.T) {
+	dir := t.TempDir()
+	dots := filepath.Join(dir, "dotfiles")
+	if err := os.MkdirAll(dots, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(dots, "config.json")
+	writeFile(t, target, `{"agents": ["universal"]}`)
+	if runtime.GOOS != "windows" {
+		if err := os.Chmod(target, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link := filepath.Join(dir, "config.json")
+	if err := os.Symlink(filepath.Join("dotfiles", "config.json"), link); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := WriteFileAtomic(link, []byte(`{"agents": ["claude-code"]}`)); err != nil {
+		t.Fatal(err)
+	}
+
+	linfo, err := os.Lstat(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if linfo.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("link %s was replaced with a regular file", link)
+	}
+	got, err := os.ReadFile(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != `{"agents": ["claude-code"]}` {
+		t.Errorf("target content = %q", got)
+	}
+	if runtime.GOOS != "windows" {
+		tinfo, err := os.Stat(target)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if tinfo.Mode().Perm() != 0o600 {
+			t.Errorf("target mode = %04o, want 0600", tinfo.Mode().Perm())
+		}
+	}
+	assertOnlyFiles(t, dots, "config.json")
+	assertOnlyFiles(t, dir, "config.json", "dotfiles")
+}
+
+func TestWriteFileAtomicDanglingSymlink(t *testing.T) {
+	dir := t.TempDir()
+	link := filepath.Join(dir, "config.json")
+	relTarget := filepath.Join("missing", "config.json")
+	if err := os.Symlink(relTarget, link); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := WriteFileAtomic(link, []byte("{}\n")); err != nil {
+		t.Fatal(err)
+	}
+
+	linfo, err := os.Lstat(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if linfo.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("dangling link %s was replaced with a regular file", link)
+	}
+	target := filepath.Join(dir, relTarget)
+	got, err := os.ReadFile(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "{}\n" {
+		t.Errorf("target content = %q", got)
+	}
+	if runtime.GOOS != "windows" {
+		tinfo, err := os.Stat(target)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if tinfo.Mode().Perm() != 0o644 {
+			t.Errorf("new target mode = %04o, want 0644", tinfo.Mode().Perm())
+		}
+	}
+	assertOnlyFiles(t, filepath.Dir(target), "config.json")
+}
+
+func TestWriteFileAtomicSymlinkCycle(t *testing.T) {
+	dir := t.TempDir()
+	a := filepath.Join(dir, "a")
+	b := filepath.Join(dir, "b")
+	if err := os.Symlink(b, a); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(a, b); err != nil {
+		t.Fatal(err)
+	}
+
+	err := WriteFileAtomic(a, []byte("x"))
+	if err == nil {
+		t.Fatal("expected error for symlink cycle")
+	}
+	assertOnlyFiles(t, dir, "a", "b")
+}
+
+func TestWriteFileAtomicPermissions(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX permission bits are not enforced on Windows")
+	}
+	dir := t.TempDir()
+
+	newPath := filepath.Join(dir, "new.json")
+	if err := WriteFileAtomic(newPath, []byte("one")); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(newPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o644 {
+		t.Errorf("new file mode = %04o, want 0644", info.Mode().Perm())
+	}
+
+	secretPath := filepath.Join(dir, "secret.json")
+	if err := os.WriteFile(secretPath, []byte("old"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteFileAtomic(secretPath, []byte("updated")); err != nil {
+		t.Fatal(err)
+	}
+	info, err = os.Stat(secretPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o600 {
+		t.Errorf("existing file mode = %04o, want 0600", info.Mode().Perm())
+	}
+}
+
+func TestAcquireShared(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "home", ".lock")
+
+	r1, err := AcquireShared(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A second shared lock proceeds concurrently without blocking.
+	r2, err := AcquireShared(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	exclusive := make(chan func() error)
+	go func() {
+		rel, err := Acquire(path)
+		if err != nil {
+			t.Error(err)
+			close(exclusive)
+			return
+		}
+		exclusive <- rel
+	}()
+
+	select {
+	case <-exclusive:
+		t.Fatal("exclusive Acquire did not block while shared locks held")
+	case <-time.After(150 * time.Millisecond):
+	}
+
+	// Releasing only the first shared lock keeps exclusive blocked.
+	if err := r1(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-exclusive:
+		t.Fatal("exclusive Acquire did not block while one shared lock remained")
+	case <-time.After(150 * time.Millisecond):
+	}
+
+	// Releasing the last shared lock unblocks exclusive.
+	if err := r2(); err != nil {
+		t.Fatal(err)
+	}
+	var relEx func() error
+	select {
+	case relEx = <-exclusive:
+		if relEx == nil {
+			t.FailNow()
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("exclusive Acquire still blocked after all shared locks released")
+	}
+
+	// A shared lock blocks while the exclusive lock is held.
+	shared := make(chan func() error)
+	go func() {
+		rel, err := AcquireShared(path)
+		if err != nil {
+			t.Error(err)
+			close(shared)
+			return
+		}
+		shared <- rel
+	}()
+
+	select {
+	case <-shared:
+		t.Fatal("AcquireShared did not block while exclusive lock held")
+	case <-time.After(150 * time.Millisecond):
+	}
+
+	if err := relEx(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case relSh := <-shared:
+		if relSh == nil {
+			t.FailNow()
+		}
+		if err := relSh(); err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("AcquireShared still blocked after exclusive lock released")
+	}
+}

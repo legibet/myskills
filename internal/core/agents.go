@@ -50,18 +50,18 @@ func (s *Service) SetDefaultAgents(ids []string) error {
 	if len(ids) == 0 {
 		return errors.New("choose at least one agent")
 	}
-	return s.mutate(func(st *state) error {
+	return s.mutateConfig(func(cfg *store.Config, agents []agent.Agent) error {
 		var defaults []string
 		for _, id := range ids {
-			if _, ok := agent.Find(st.agents, id); !ok {
+			if _, ok := agent.Find(agents, id); !ok {
 				return errorf(ErrNotFound, "unknown agent %q", id)
 			}
 			if !slices.Contains(defaults, id) {
 				defaults = append(defaults, id)
 			}
 		}
-		st.cfg.Agents = defaults
-		return store.SaveConfig(s.paths.Config, st.cfg)
+		cfg.Agents = defaults
+		return nil
 	})
 }
 
@@ -74,12 +74,12 @@ func (s *Service) AddAgent(a agent.Agent) error {
 	if err := agent.ValidateCustom(a); err != nil {
 		return err
 	}
-	return s.mutate(func(st *state) error {
-		if _, ok := agent.Find(st.agents, a.ID); ok {
+	return s.mutateConfig(func(cfg *store.Config, agents []agent.Agent) error {
+		if _, ok := agent.Find(agents, a.ID); ok {
 			return errorf(ErrConflict, "agent %q already exists", a.ID)
 		}
-		st.cfg.CustomAgents = append(st.cfg.CustomAgents, a)
-		return store.SaveConfig(s.paths.Config, st.cfg)
+		cfg.CustomAgents = append(cfg.CustomAgents, a)
+		return nil
 	})
 }
 

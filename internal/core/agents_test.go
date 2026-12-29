@@ -2,11 +2,13 @@ package core
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/legibet/myskills/internal/agent"
 )
@@ -187,5 +189,50 @@ func TestConcurrentMutations(t *testing.T) {
 	lock := e.lock()
 	if len(lock.Skills) != 9 || len(lock.Projects) != 6 || len(lock.Copies) != 12 {
 		t.Errorf("records: %d skills, %d projects, %d copies", len(lock.Skills), len(lock.Projects), len(lock.Copies))
+	}
+}
+
+func TestConfigMutationsDoNotTouchLock(t *testing.T) {
+	e := newEnv(t)
+	lockPath := e.svc.paths.Lock
+
+	// When lock.json does not exist, AddAgent and SetDefaultAgents must not create it.
+	if err := e.svc.AddAgent(agent.Agent{ID: "pi", Global: "~/.pi/agent/skills"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.svc.SetDefaultAgents([]string{"universal", "pi"}); err != nil {
+		t.Fatal(err)
+	}
+	if exists(lockPath) {
+		t.Fatalf("config-only mutations created %s", lockPath)
+	}
+
+	// When lock.json already exists, AddAgent and SetDefaultAgents must not rewrite it.
+	initial := "{\n  \"version\": 1,\n  \"skills\": {},\n  \"copies\": {},\n  \"projects\": []\n}\n"
+	writeFile(t, lockPath, initial)
+	past := time.Date(2025, 1, 2, 3, 4, 5, 0, time.UTC)
+	if err := os.Chtimes(lockPath, past, past); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := e.svc.AddAgent(agent.Agent{ID: "grok", Project: ".grok/skills"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.svc.SetDefaultAgents([]string{"grok"}); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(lockPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !info.ModTime().Equal(past) {
+		t.Errorf("lock.json was rewritten: mtime = %v, want %v", info.ModTime(), past)
+	}
+	got, err := os.ReadFile(lockPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != initial {
+		t.Errorf("lock.json content changed: %q", got)
 	}
 }

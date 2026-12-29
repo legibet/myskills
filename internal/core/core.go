@@ -101,6 +101,36 @@ func (s *Service) mutate(fn func(st *state) error) (err error) {
 	return err
 }
 
+// mutateConfig runs fn under the inter-process mutation lock with freshly
+// loaded config, then saves config.json on success without touching lock.json.
+func (s *Service) mutateConfig(fn func(cfg *store.Config, agents []agent.Agent) error) (err error) {
+	release, err := store.Acquire(s.paths.Mutex)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, release()) }()
+	cfg, err := store.LoadConfig(s.paths.Config)
+	if err != nil {
+		return err
+	}
+	if err := fn(&cfg, agent.All(cfg.CustomAgents)); err != nil {
+		return err
+	}
+	return store.SaveConfig(s.paths.Config, cfg)
+}
+
+// Read runs fn while holding a shared lock on the store's inter-process lock,
+// so concurrent readers do not block each other while mutations wait until fn
+// returns.
+func (s *Service) Read(fn func() error) (err error) {
+	release, err := store.AcquireShared(s.paths.Mutex)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, release()) }()
+	return fn()
+}
+
 // now is the timestamp written to records.
 func now() time.Time {
 	return time.Now().UTC().Truncate(time.Second)

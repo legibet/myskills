@@ -23,7 +23,7 @@
 
 ## Data
 
-The pages show what is read in the background: the library, the places (global, and every known project that still exists), the status of each, and the agents. It is read again when the app becomes active and after each change, and the pages keep showing the last read meanwhile. A project left with nothing enabled leaves the list, as in the CLI (`projects` in `storage.md`).
+The pages show what is read in the background under a shared lock on `.lock`: the library, the places (global, and every known project that still exists), the status of each, and the agents, all observed as one consistent snapshot. It is read again when the app becomes active and after each change, and the pages keep showing the last read meanwhile. A project left with nothing enabled leaves the list, as in the CLI (`projects` in `storage.md`).
 
 ## Skills
 
@@ -64,5 +64,5 @@ Every agent with its project and global directories. A switch makes an agent a d
 
 - A change shows in place. Errors open an alert naming what failed. Warnings (such as the git exclude) and outcomes where nothing changed ("tdd is up to date") show in a toast.
 - A skill or a place takes one change at a time, and the change holds until the read after it completes, so no control ever shows the state from before the change; a switch or check box shows what it was set to meanwhile. Work running past 300 ms disables those controls with a spinner; sooner, the spinner would only flicker.
-- Quitting cancels network work and waits for the changes in flight.
+- Quitting cancels network work, waits for changes and reloads in flight, and skips follow-up reloads or UI updates after cancellation.
 - The app's own updates are mygo's updater plugin, with a window of its own (`release.md`); `Check for Updates…` is in the app menu on macOS and in Help elsewhere. `Check for Updates` on Skills is about the skills.

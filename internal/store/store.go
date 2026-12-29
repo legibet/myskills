@@ -242,15 +242,30 @@ func marshal(v any) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-// WriteFileAtomic replaces path with data through a temp file in the same
-// directory, which it creates when missing, so that no reader of the file
-// ever sees it partly written.
+// WriteFileAtomic replaces path with data through a temp file in the resolved
+// target's directory, which it creates when missing, so that no reader of the
+// file ever sees it partly written. Symlinks (including dangling ones) are
+// followed so the link stays intact, existing file permissions are preserved
+// (defaulting to 0644 for new files), and the parent directory is synced on
+// POSIX platforms.
 func WriteFileAtomic(path string, data []byte) error {
-	dir := filepath.Dir(path)
+	target, err := resolveTarget(path)
+	if err != nil {
+		return err
+	}
+	mode := fs.FileMode(0o644)
+	if info, err := os.Lstat(target); err == nil {
+		if info.Mode().IsRegular() {
+			mode = info.Mode().Perm()
+		}
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	dir := filepath.Dir(target)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(dir, "."+filepath.Base(path)+".tmp-*")
+	f, err := os.CreateTemp(dir, "."+filepath.Base(target)+".tmp-*")
 	if err != nil {
 		return err
 	}
@@ -263,21 +278,66 @@ func WriteFileAtomic(path string, data []byte) error {
 		err = cerr
 	}
 	if err == nil {
-		err = os.Chmod(tmp, 0o644) // CreateTemp uses 0600
+		err = os.Chmod(tmp, mode) // CreateTemp uses 0600
 	}
 	if err == nil {
-		err = os.Rename(tmp, path)
+		err = os.Rename(tmp, target)
 	}
 	if err != nil {
 		_ = os.Remove(tmp)
+		return err
 	}
-	return err
+	return syncDir(dir)
+}
+
+// resolveTarget follows symlinks at path (including dangling ones) up to a
+// cycle limit so atomic writes replace the target rather than the symlink.
+func resolveTarget(path string) (string, error) {
+	const maxLinks = 40
+	cur := path
+	for range maxLinks {
+		info, err := os.Lstat(cur)
+		if errors.Is(err, fs.ErrNotExist) {
+			return cur, nil
+		}
+		if err != nil {
+			return "", err
+		}
+		if info.Mode()&os.ModeSymlink == 0 {
+			return cur, nil
+		}
+		target, err := os.Readlink(cur)
+		if err != nil {
+			return "", err
+		}
+		if !filepath.IsAbs(target) {
+			dir := filepath.Dir(cur)
+			if resolved, err := filepath.EvalSymlinks(dir); err == nil {
+				dir = resolved
+			}
+			target = filepath.Join(dir, target)
+		}
+		cur = target
+	}
+	return "", fmt.Errorf("resolving %s: too many levels of symbolic links", path)
 }
 
 // Acquire takes the exclusive inter-process lock at path, creating the file
 // and its directory if needed, and blocks until it is available. The returned
 // function releases it.
 func Acquire(path string) (release func() error, err error) {
+	return acquire(path, lockFile)
+}
+
+// AcquireShared takes a shared inter-process lock at path, creating the file
+// and its directory if needed, and blocks until no exclusive lock is held.
+// Multiple callers can hold shared locks concurrently. The returned function
+// releases it.
+func AcquireShared(path string) (release func() error, err error) {
+	return acquire(path, lockFileShared)
+}
+
+func acquire(path string, lock func(*os.File) error) (release func() error, err error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return nil, err
 	}
@@ -285,7 +345,7 @@ func Acquire(path string) (release func() error, err error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := lockFile(f); err != nil {
+	if err := lock(f); err != nil {
 		_ = f.Close()
 		return nil, fmt.Errorf("locking %s: %w", path, err)
 	}

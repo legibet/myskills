@@ -38,47 +38,54 @@ type doc struct {
 	body string
 }
 
-// read reads everything the pages show.
+// read reads everything the pages show under a shared lock so library, scopes,
+// status and config are observed as one consistent snapshot.
 func read(svc *core.Service) (*data, error) {
 	d := &data{docs: map[string]doc{}}
-	var err error
-	if d.lib, err = svc.Library(); err != nil {
-		return nil, err
-	}
-	d.dup = core.DuplicateNames(d.lib)
-	for _, sk := range d.lib {
-		if !sk.Valid() {
-			continue
+	err := svc.Read(func() error {
+		var err error
+		if d.lib, err = svc.Library(); err != nil {
+			return err
 		}
-		meta, err := skill.Read(sk.Dir)
+		d.dup = core.DuplicateNames(d.lib)
+		for _, sk := range d.lib {
+			if !sk.Valid() {
+				continue
+			}
+			meta, err := skill.Read(sk.Dir)
+			if err != nil {
+				continue
+			}
+			body, _ := skill.Body(sk.Dir)
+			d.docs[sk.Path] = doc{meta: meta, body: body}
+		}
+		scopes, err := svc.Scopes()
 		if err != nil {
-			continue
+			return err
 		}
-		body, _ := skill.Body(sk.Dir)
-		d.docs[sk.Path] = doc{meta: meta, body: body}
-	}
-	scopes, err := svc.Scopes()
-	if err != nil {
-		return nil, err
-	}
-	for _, sc := range scopes {
-		p := place{scope: sc}
-		if p.status, p.err = svc.Status(sc); p.err == nil {
-			p.dirs, p.err = svc.AgentDirs(sc)
+		for _, sc := range scopes {
+			p := place{scope: sc}
+			if p.status, p.err = svc.Status(sc); p.err == nil {
+				p.dirs, p.err = svc.AgentDirs(sc)
+			}
+			d.places = append(d.places, p)
 		}
-		d.places = append(d.places, p)
-	}
-	slices.SortStableFunc(d.places[1:], func(x, y place) int {
-		return cmp.Or(strings.Compare(placeName(x.scope), placeName(y.scope)), strings.Compare(x.scope.Root, y.scope.Root))
+		slices.SortStableFunc(d.places[1:], func(x, y place) int {
+			return cmp.Or(strings.Compare(placeName(x.scope), placeName(y.scope)), strings.Compare(x.scope.Root, y.scope.Root))
+		})
+		if d.agents, err = svc.Agents(); err != nil {
+			return err
+		}
+		cfg, err := svc.Config()
+		if err != nil {
+			return err
+		}
+		d.defaults = cfg.DefaultAgents()
+		return nil
 	})
-	if d.agents, err = svc.Agents(); err != nil {
-		return nil, err
-	}
-	cfg, err := svc.Config()
 	if err != nil {
 		return nil, err
 	}
-	d.defaults = cfg.DefaultAgents()
 	return d, nil
 }
 

@@ -1,6 +1,7 @@
 package core
 
 import (
+	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -74,5 +75,48 @@ func TestNoExcludeOutsideGit(t *testing.T) {
 	}
 	if exists(filepath.Join(sc.Root, ".git")) {
 		t.Error("created .git")
+	}
+}
+
+func TestExcludePreservesSymlinkAndMode(t *testing.T) {
+	e := setup(t)
+	sc := e.project("proj", true)
+
+	excludePath := filepath.Join(sc.Root, ".git", "info", "exclude")
+	target := filepath.Join(e.tmp, "dotfiles-exclude")
+	writeFile(t, target, "# user rule\n*.local\n")
+	if runtime.GOOS != "windows" {
+		if err := os.Chmod(target, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Remove(excludePath); err != nil {
+		t.Fatal(err)
+	}
+	symlink(t, target, excludePath)
+
+	res := e.enable(sc, "alpha", EnableOptions{Agents: []string{"universal"}})
+	if len(res.Warnings) != 0 {
+		t.Fatalf("warnings = %v", res.Warnings)
+	}
+
+	if !isSymlink(excludePath) {
+		t.Fatalf("%s was replaced with a regular file", excludePath)
+	}
+	got := exclude(t, sc.Root)
+	if !strings.Contains(got, "# user rule\n*.local\n") {
+		t.Errorf("user content lost: %q", got)
+	}
+	if !strings.Contains(managedBlock(got), "/.agents/skills/alpha") {
+		t.Errorf("managed block missing skill: %q", got)
+	}
+	if runtime.GOOS != "windows" {
+		info, err := os.Stat(target)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Mode().Perm() != 0o600 {
+			t.Errorf("exclude target mode = %04o, want 0600", info.Mode().Perm())
+		}
 	}
 }
