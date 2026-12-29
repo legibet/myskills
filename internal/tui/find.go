@@ -33,8 +33,7 @@ const (
 // findState is the Find view: a skills.sh search, or the candidates of a
 // fetched source.
 type findState struct {
-	input  textinput.Model
-	typing bool // the input has focus; otherwise the list has
+	input textinput.Model
 
 	seq     int                // id of the latest search; older responses are dropped
 	cancel  context.CancelFunc // cancels the search in flight
@@ -146,13 +145,11 @@ func (a *app) leaveFind() tea.Cmd {
 
 // typeQuery gives the query input the focus.
 func (a *app) typeQuery() tea.Cmd {
-	a.fd.typing = true
 	return a.fd.input.Focus()
 }
 
 // focusResults gives the list the focus.
 func (a *app) focusResults() {
-	a.fd.typing = false
 	a.fd.input.Blur()
 }
 
@@ -182,7 +179,7 @@ func (a *app) syncFindKeys() {
 // findKey handles a key in Find: the query input takes every key but its
 // own while it has the focus.
 func (a *app) findKey(msg tea.KeyPressMsg) tea.Cmd {
-	if a.fd.typing {
+	if a.fd.input.Focused() {
 		return a.queryKey(msg)
 	}
 	k := a.nkeys
@@ -767,7 +764,7 @@ func (a *app) findRowView(r findRow, w, nameW int, selected bool) string {
 	t := a.th
 	var base lipgloss.Style
 	nameStyle := t.text
-	selected = selected && !a.fd.typing // the cursor shows once the list has the focus
+	selected = selected && !a.fd.input.Focused() // the cursor shows once the list has the focus
 	if selected {
 		base, nameStyle = t.selected, t.bold
 	}

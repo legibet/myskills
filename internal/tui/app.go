@@ -219,12 +219,12 @@ func (a *app) paste(msg tea.PasteMsg) tea.Cmd {
 	case a.modal != nil || a.reading != "":
 		return nil
 	case a.view == Find:
-		if !a.fd.typing {
+		if !a.fd.input.Focused() {
 			a.fd.input.SetValue("") // pasted over the list: a new query, not an addition to the last
 		}
 		cmd := a.typeQuery()
 		return tea.Batch(cmd, a.findInput(msg))
-	case a.sk.filtering:
+	case a.sk.filter.Focused():
 		return a.filterInput(msg)
 	}
 	return nil
@@ -769,13 +769,13 @@ func (a *app) helpView() string {
 	case a.reading != "":
 		k := a.rkeys
 		return fitHelp(a.help, w, slices.Concat([]key.Binding{k.Back}, a.readerActions(), k.Scroll()), k.Help)
-	case a.view == Find && a.fd.typing:
+	case a.view == Find && a.fd.input.Focused():
 		return fitHelp(a.help, w, a.qkeys.ShortHelp())
 	case a.view == Find && a.help.ShowAll:
 		return fitFullHelp(a.help, w, a.nkeys.FullHelp())
 	case a.view == Find:
 		return fitHelp(a.help, w, a.nkeys.ShortHelp(), a.nkeys.Help)
-	case a.sk.filtering:
+	case a.sk.filter.Focused():
 		return fitHelp(a.help, w, a.fkeys.ShortHelp())
 	case a.help.ShowAll:
 		return fitFullHelp(a.help, w, a.keys.FullHelp())

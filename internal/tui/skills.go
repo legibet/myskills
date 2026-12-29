@@ -38,18 +38,17 @@ var tabNames = [...]string{"All", "Enabled", "Issues"}
 // skillsState is the Skills view: library rows with their state in the
 // active scope.
 type skillsState struct {
-	tab       tab
-	filter    textinput.Model
-	filtering bool  // the filter input has focus
-	rows      []row // shown rows: tab and filter applied
-	counts    [len(tabNames)]int
-	stateW    int // width of the state column
-	nameW     int // width of the widest name shown, for the column after it
-	list      listCursor
-	updates   map[string]core.UpdateCheck // last check results by library path
-	checking  bool
-	progress  [2]int // sources checked, total
-	reveal    string // library path of the skill last added in Find, selected when Skills shows next
+	tab      tab
+	filter   textinput.Model
+	rows     []row // shown rows: tab and filter applied
+	counts   [len(tabNames)]int
+	stateW   int // width of the state column
+	nameW    int // width of the widest name shown, for the column after it
+	list     listCursor
+	updates  map[string]core.UpdateCheck // last check results by library path
+	checking bool
+	progress [2]int // sources checked, total
+	reveal   string // library path of the skill last added in Find, selected when Skills shows next
 }
 
 func newSkillsState() skillsState {
@@ -289,7 +288,7 @@ func (a *app) syncSkillsKeys() {
 }
 
 func (a *app) skillsKey(msg tea.KeyPressMsg) tea.Cmd {
-	if a.sk.filtering {
+	if a.sk.filter.Focused() {
 		return a.filterKey(msg)
 	}
 	k := a.keys
@@ -319,7 +318,6 @@ func (a *app) skillsKey(msg tea.KeyPressMsg) tea.Cmd {
 	case key.Matches(msg, k.PrevTab):
 		a.setTab((a.sk.tab + tab(len(tabNames)) - 1) % tab(len(tabNames)))
 	case key.Matches(msg, k.Filter):
-		a.sk.filtering = true
 		return a.sk.filter.Focus()
 	case msg.String() == "esc" && a.sk.filter.Value() != "":
 		a.sk.filter.SetValue("")
@@ -367,12 +365,10 @@ func (a *app) filterKey(msg tea.KeyPressMsg) tea.Cmd {
 	case key.Matches(msg, k.Clear):
 		a.sk.filter.SetValue("")
 		a.sk.filter.Blur()
-		a.sk.filtering = false
 		a.rebuildRows()
 		return nil
 	case key.Matches(msg, k.Apply):
 		a.sk.filter.Blur()
-		a.sk.filtering = false
 		return nil
 	case key.Matches(msg, k.Up):
 		a.sk.list.move(-1, len(a.sk.rows))
@@ -1066,7 +1062,7 @@ func (a *app) emptyTabText() string {
 // filter, or the filter input while it has focus.
 func (a *app) tabsLine(w int) string {
 	t := a.th
-	if a.sk.filtering {
+	if a.sk.filter.Focused() {
 		count := t.hint.Render(strconv.Itoa(len(a.sk.rows)) + " ")
 		return " " + layoutLine(w-1, a.sk.filter.View(), count)
 	}

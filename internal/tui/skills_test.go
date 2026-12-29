@@ -103,7 +103,7 @@ func TestSkillsFilter(t *testing.T) {
 		t.Fatalf("filtered rows = %v", got)
 	}
 	h.press("enter")
-	if h.a.sk.filtering {
+	if h.a.sk.filter.Focused() {
 		t.Fatal("enter should leave the filter input")
 	}
 	h.contains("/ agent")
@@ -116,7 +116,7 @@ func TestSkillsFilter(t *testing.T) {
 	h.typeText("zzz")
 	h.contains("No skills match")
 	h.press("esc")
-	if h.a.sk.filtering || h.a.sk.filter.Value() != "" || len(h.a.sk.rows) != 4 {
+	if h.a.sk.filter.Focused() || h.a.sk.filter.Value() != "" || len(h.a.sk.rows) != 4 {
 		t.Fatal("esc in the filter input should clear and close it")
 	}
 }
