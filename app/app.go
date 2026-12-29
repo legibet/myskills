@@ -45,7 +45,6 @@ type app struct {
 
 	page     *ui.Signal[string]
 	skills   skillsPage
-	updates  updates
 	projects projectsPage
 	find     findPage
 	agents   agentsPage
@@ -60,7 +59,6 @@ func newApp(svc *core.Service, desk desktop) *app {
 		alert:    ui.NewSignal[*alert](nil),
 		page:     ui.NewSignal(pageSkills),
 		skills:   newSkillsPage(),
-		updates:  newUpdates(),
 		projects: newProjectsPage(),
 		find:     newFindPage(),
 		agents:   newAgentsPage(),
@@ -75,7 +73,6 @@ func (a *app) close() {
 	a.cancel()
 	a.work.Wait()
 	a.find.closeAll()
-	a.updates.keep(nil)
 }
 
 // derive is a memo of what fn makes of the model, which wakes what reads it

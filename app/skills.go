@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync/atomic"
+	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -20,10 +20,11 @@ import (
 
 // skillsPage is the state of the Skills page.
 type skillsPage struct {
-	query  *ui.Signal[string]
-	filter *ui.Signal[int]    // showAll, showEnabled or showUnused
-	path   *ui.Signal[string] // the skill chosen
-	width  *ui.Signal[float32]
+	query        *ui.Signal[string]
+	filter       *ui.Signal[int]    // showAll, showEnabled or showUnused
+	path         *ui.Signal[string] // the skill chosen
+	width        *ui.Signal[float32]
+	updateStatus *ui.Signal[string] // Update All, shown under the page title
 
 	field *ui.TextInputElement
 	list  *ui.ListElement[skillRow, string]
@@ -37,7 +38,10 @@ const (
 )
 
 func newSkillsPage() skillsPage {
-	return skillsPage{query: ui.NewSignal(""), filter: ui.NewSignal(showAll), path: ui.NewSignal(""), width: ui.NewSignal[float32](listWidth)}
+	return skillsPage{
+		query: ui.NewSignal(""), filter: ui.NewSignal(showAll), path: ui.NewSignal(""),
+		width: ui.NewSignal[float32](listWidth), updateStatus: ui.NewSignal(""),
+	}
 }
 
 // skillRow is what the list shows of a skill.
@@ -69,19 +73,16 @@ func (a *app) skillRows() []skillRow {
 		rows = append(rows, skillRow{
 			path: sk.Path, name: sk.Name, dir: d.skillDir(sk),
 			detail: core.Tilde(sk.SourceLabel()) + " · " + where(uses),
-			badges: a.badges(sk, uses),
+			badges: badges(sk, uses),
 		})
 	}
 	return rows
 }
 
-func (a *app) badges(sk core.Skill, uses []use) []badge {
+func badges(sk core.Skill, uses []use) []badge {
 	var out []badge
-	switch {
-	case !sk.Valid():
+	if !sk.Valid() {
 		out = append(out, badge{"Invalid", s.Palette.Danger})
-	case a.updates.checks.Get()[sk.Path].State == core.Available:
-		out = append(out, badge{"Update", s.Palette.Accent})
 	}
 	if slices.ContainsFunc(uses, func(u use) bool { return u.Outdated() }) {
 		out = append(out, badge{"Outdated", s.Palette.Warning})
@@ -131,7 +132,13 @@ func (a *app) skillsView() {
 	columns(p.width, func() {
 		bar().Children(func() {
 			paneTitle("Skills", a.libraryDetail)
-			a.updateActions()
+			ui.Show(a.showsWork(updatesKey), func() {
+				toolSpinner("Updating skills")
+			}, func() {
+				toolButton(iconRefresh, "Update All Skills").Disabled(func() bool {
+					return a.busy.Len() > 0 || !slices.ContainsFunc(a.data.Get().lib, core.Skill.Updatable)
+				}).OnClick(a.updateAll)
+			})
 		})
 		ui.Column().Style(s.Padding(0, 12, 10, 12), s.Gap(8)).Children(func() {
 			p.field = searchField(p.query, "Search")
@@ -191,20 +198,12 @@ func nameAndDir(name, dir string) {
 	}
 }
 
-// libraryDetail is the line under the Skills title: how many skills, or how
-// the check for updates goes.
+// libraryDetail shows the library size until the first Update All.
 func (a *app) libraryDetail() string {
+	if status := a.skills.updateStatus.Get(); status != "" {
+		return status
+	}
 	d := a.data.Get()
-	switch c := a.updates.checking.Get(); {
-	case c.total == 0:
-	case c.done == 0:
-		return "Checking for updates…"
-	default:
-		return fmt.Sprintf("Checking %d of %d…", c.done, c.total)
-	}
-	if n := a.updates.available(); n > 0 {
-		return plural(n, "update", "updates") + " available"
-	}
 	if !d.loaded() {
 		return ""
 	}
@@ -231,11 +230,15 @@ func (a *app) skillDetail(path string) {
 				}
 				if sk.Path != sk.Name {
 					dot()
-					pathText(sk.Path).Style(s.NoShrink(true)).Selectable()
+					pathText(sk.Path).Selectable()
+				}
+				if label, date := sk.VersionDate(); label != "" {
+					dot()
+					ui.Text(label + " " + date.Format("Jan 2, 2006")).Style(s.NoShrink(true))
 				}
 			})
 		})
-		notes := derive(func() []string { return a.notes(sk.Get()) })
+		notes := derive(func() []string { return skillNotes(sk.Get()) })
 		ui.For(notes, func(n string) string { return n }, note)
 		ui.Show(func() bool { return sk.Get().Valid() }, func() {
 			section("Enabled in", func() { a.enabledIn(path) })
@@ -258,51 +261,55 @@ func webURL(sk core.Skill) string {
 	return source.WebURL(src.URL, src.Ref, src.Path)
 }
 
-// skillActions are the detail bar's: its files, removing it, and Update,
-// the primary action while the last check found one.
+// skillActions are the actions on the selected skill.
 func (a *app) skillActions(path string, sk *ui.Memo[core.Skill]) {
 	busy := a.showsWork(path)
 	ui.Show(busy, func() { toolSpinner("Working") })
 	toolButton(iconReveal, revealLabel).OnClick(func() { a.desk.reveal(sk.Peek().Dir) })
 	toolButton(iconFile, "Open SKILL.md").Disabled(func() bool { return !sk.Get().Valid() }).
 		OnClick(func() { a.desk.open(filepath.Join(sk.Peek().Dir, skill.FileName)) })
-	toolButton(iconTrash, "Remove from Library…").Disabled(busy).OnClick(func() { a.confirmRemove(sk.Peek()) })
-	ui.DynamicOn(func() string {
-		switch {
-		case !sk.Get().Updatable() && !a.data.Get().outdated(path):
-			return ""
-		case a.updates.checks.Get()[path].State == core.Available:
-			return "primary"
+	changing := func() bool { return busy() || a.busy.Has(updatesKey) }
+	toolButton(iconTrash, "Remove from Library…").Disabled(changing).OnClick(func() { a.confirmRemove(sk.Peek()) })
+	ui.Show(func() bool { return sk.Get().Updatable() || a.data.Get().outdated(path) }, func() {
+		result := ui.NewSignal("")
+		showing := func() bool { return result.Get() != "" }
+		label := func() string {
+			if showing() {
+				return result.Get()
+			}
+			if sk.Get().Updatable() {
+				return "Update"
+			}
+			return "Refresh Copies"
 		}
-		return "plain"
-	}, func(kind string) {
-		var b ui.Element
-		switch kind {
-		case "":
-			return
-		case "primary":
-			b = primary("Update")
-		default:
-			b = button("Update")
-		}
-		b.Label("Update " + sk.Peek().Name).Style(s.Margin(0, 0, 0, 6)).Disabled(busy).OnClick(func() { a.update(sk.Peek()) })
+		// Reserve room for the result so the neighboring tools stay put.
+		b := button(label).Label(func() string { return label() + " " + sk.Get().Name }).
+			Style(s.Margin(0, 0, 0, 6), s.MinWidth(func() float32 { return ui.Current().Theme().FontSize * 7.25 }),
+				s.When(showing, s.Padding(5, 4), s.Disabled(s.Opacity(1), s.Background(s.Transparent)))).
+			Disabled(func() bool { return changing() || showing() })
+		b.OnClick(func() {
+			current := sk.Peek()
+			a.update(current, func(text string) {
+				// A refresh-only button disappears with the last outdated copy.
+				if !current.Updatable() || !b.Valid() || a.page.Peek() != pageSkills {
+					a.toast(current.Name + ": " + text)
+					return
+				}
+				result.Set("✓ " + text)
+				a.c.Announce(current.Name + ": " + text)
+				a.c.After(3*time.Second, func() { result.Set("") })
+			})
+		})
 	})
 }
 
-// notes say what is wrong with a skill, or what its last check found.
-func (a *app) notes(sk core.Skill) []string {
+func skillNotes(sk core.Skill) []string {
 	var out []string
 	if !sk.Valid() {
 		out = append(out, "This skill can't be enabled: "+sk.Issue)
 	}
 	if sk.Modified {
 		out = append(out, "Edited in the library since it was added; updating replaces the edits.")
-	}
-	switch c := a.updates.checks.Get()[sk.Path]; c.State {
-	case core.RemovedUpstream:
-		out = append(out, "Removed upstream; the library keeps its copy.")
-	case core.CheckFailed:
-		out = append(out, "Couldn't check for an update: "+c.Err.Error())
 	}
 	return out
 }
@@ -397,212 +404,112 @@ var docOptions = func() *markdown.Options {
 	return &markdown.Options{Theme: th}
 }()
 
-// updates is the last check for updates.
-type updates struct {
-	checking *ui.Signal[progress]
-	checks   *ui.Signal[map[string]core.UpdateCheck] // by library path; replaced, never changed
-	ready    *ui.Signal[bool]                        // the checkouts are there for Update All
-
-	// checkouts are what the check compared. The check leaves them here off
-	// the main thread, where quitting finds them: a window that closed runs
-	// nothing posted to it.
-	checkouts atomic.Pointer[core.Updates]
-}
-
-// updatesKey is the op.key of updating every skill.
-const updatesKey = "updates:"
-
-// progress is how many sources a check is done with: zero while none runs.
-type progress struct{ done, total int }
-
-func newUpdates() updates {
-	return updates{
-		checking: ui.NewSignal(progress{}),
-		checks:   ui.NewSignalFunc[map[string]core.UpdateCheck](nil, nil),
-		ready:    ui.NewSignal(false),
-	}
-}
-
-// available counts the updates the last check found.
-func (u *updates) available() int {
-	n := 0
-	for _, c := range u.checks.Get() {
-		if c.State == core.Available {
-			n++
+// update checks the skill, then refreshes outdated copies. Each place is a
+// separate change so confirming a discard only forces that one refresh.
+func (a *app) update(sk core.Skill, done func(string)) {
+	var state core.UpdateState
+	refresh := func() {
+		var places []core.Scope
+		for _, u := range a.data.Peek().uses(sk.Path) {
+			if u.Outdated() {
+				places = append(places, u.place.scope)
+			}
 		}
-	}
-	return n
-}
-
-// forget drops what the last check found of skills that changed since.
-func (u *updates) forget(paths ...string) {
-	u.checks.Update(func(checks map[string]core.UpdateCheck) map[string]core.UpdateCheck {
-		checks = maps.Clone(checks)
-		for _, path := range paths {
-			delete(checks, path)
-		}
-		return checks
-	})
-}
-
-// keep keeps the checkouts of a check, nil for none, and removes those of
-// the check before.
-func (u *updates) keep(found *core.Updates) {
-	if old := u.checkouts.Swap(found); old != nil {
-		_ = old.Close()
-	}
-}
-
-// updateActions are the Skills bar's: updating all that the last check
-// found, and checking again.
-func (a *app) updateActions() {
-	u := &a.updates
-	busy := a.showsWork(updatesKey)
-	ui.Show(func() bool { return u.available() > 0 && u.ready.Get() && u.checking.Get().total == 0 }, func() {
-		primary("Update All").Disabled(busy).OnClick(a.updateAll)
-	})
-	ui.Show(func() bool { return u.checking.Get().total > 0 || busy() }, func() { toolSpinner("Checking for updates") }, func() {
-		toolButton(iconRefresh, "Check for Updates").Disabled(func() bool { return len(a.data.Get().lib) == 0 }).OnClick(a.checkUpdates)
-	})
-}
-
-// checkUpdates checks every updatable skill (docs/library.md).
-func (a *app) checkUpdates() {
-	u := &a.updates
-	skills := slices.DeleteFunc(slices.Clone(a.data.Peek().lib), func(sk core.Skill) bool { return !sk.Updatable() })
-	if len(skills) == 0 {
-		a.toast("No skill has a source to update from")
-		return
-	}
-	if u.checking.Peek().total > 0 {
-		return
-	}
-	u.checking.Set(progress{total: len(skills)})
-	a.work.Go(func() {
-		found, err := a.svc.CheckUpdates(a.ctx, skills, func(done, total int) {
-			a.c.Post(func() { u.checking.Set(progress{done, total}) })
-		})
-		if err == nil {
-			u.keep(found)
-		}
-		if a.ctx.Err() != nil {
-			return
-		}
-		a.c.Post(func() {
-			u.checking.Set(progress{})
-			if err != nil {
-				a.fail("Couldn't check for updates", err)
+		var next func([]core.Scope)
+		next = func(rest []core.Scope) {
+			if len(rest) == 0 {
+				switch {
+				case state == core.Available:
+					done("Updated")
+				case len(places) > 0:
+					done("Refreshed")
+				case state == core.UpToDate:
+					done("Up to date")
+				}
 				return
 			}
-			u.ready.Set(true)
-			checks := map[string]core.UpdateCheck{}
-			failed := 0
-			for _, ch := range found.Checks {
-				checks[ch.Skill.Path] = ch
-				if ch.State == core.CheckFailed {
-					failed++
-				}
-			}
-			u.checks.Set(checks)
-			a.reload() // the check records the commits it verified, which updating compares
-			switch {
-			case failed > 0:
-				a.toast("Couldn't check " + plural(failed, "skill", "skills"))
-			case u.available() == 0:
-				a.toast("Every skill is up to date")
-			}
-		})
-	})
-}
-
-// update is the TUI's u: check the skill and update the library, then
-// refresh its outdated copies in each place. Each step is its own change,
-// so that discarding the local changes of one forces only that one.
-func (a *app) update(sk core.Skill) {
-	d := a.data.Peek()
-	var places []core.Scope
-	for _, u := range d.uses(sk.Path) {
-		if len(copiesOf(u.Enablement, nil)) > 0 {
-			places = append(places, u.place.scope)
+			o := a.refresh(rest[0], []string{sk.Path}, sk.Path, "Couldn't refresh the copies of "+sk.Name+" in "+placeName(rest[0]))
+			o.then = func() { next(rest[1:]) }
+			a.start(o, false)
 		}
-	}
-	stale := d.outdated(sk.Path)
-	var refresh func(places []core.Scope)
-	refresh = func(places []core.Scope) {
-		if len(places) == 0 {
-			return
-		}
-		o := a.refresh(places[0], []string{sk.Path}, sk.Path, "Couldn't refresh the copies of "+sk.Name+" in "+placeName(places[0]))
-		o.then = func() { refresh(places[1:]) }
-		a.start(o, false)
+		next(places)
 	}
 	if !sk.Updatable() {
-		refresh(places)
+		refresh()
 		return
 	}
 	a.start(op{key: sk.Path, fail: "Couldn't update " + sk.Name, discard: "Your changes to " + sk.Name + " in the library are replaced by the update.", run: func(force bool) outcome {
-		state, err := a.svc.UpdateSkill(a.ctx, sk, force)
-		switch {
-		case err != nil:
-			return outcome{err: err}
-		case state == core.RemovedUpstream:
+		var err error
+		state, err = a.svc.UpdateSkill(a.ctx, sk, force)
+		if state == core.RemovedUpstream {
 			return outcome{warnings: []string{sk.Name + " was removed upstream; the library keeps its copy"}}
-		case state != core.Available && !stale:
-			return outcome{note: sk.Name + " is up to date"}
 		}
-		return outcome{}
-	}, then: func() {
-		a.updates.forget(sk.Path)
-		refresh(places)
-	}}, false)
+		return outcome{err: err}
+	}, then: refresh}, false)
 }
 
-// updateAll installs every update the last check found, then refreshes the
-// outdated copies of the skills updated in every place. Skills and copies
-// with local changes are skipped, as the CLI's update does; updating one
-// alone asks whether to discard them.
+const updatesKey = "updates:"
+
+// updateAll installs from the checkouts it just checked. Local changes
+// are skipped; updating a skill individually lets the user replace them.
 func (a *app) updateAll() {
-	// The work takes the check's checkouts, and removes them when done.
-	found := a.updates.checkouts.Swap(nil)
-	a.updates.ready.Set(false)
-	var paths []string
-	for path, ch := range a.updates.checks.Peek() {
-		if ch.State == core.Available {
-			paths = append(paths, path)
-		}
-	}
-	places := a.data.Peek().places
+	d := a.data.Peek()
+	status := a.skills.updateStatus
+	status.Set("Checking for updates…")
 	a.start(op{key: updatesKey, fail: "Some updates were skipped", run: func(bool) outcome {
+		found, err := a.svc.CheckUpdates(a.ctx, d.lib, func(done, total int) {
+			a.c.Post(func() { status.Set(fmt.Sprintf("Checking %d of %d…", done, total)) })
+		})
+		if err != nil {
+			a.c.Post(func() { status.Set("Update failed") })
+			return outcome{err: err}
+		}
 		defer func() { _ = found.Close() }()
-		var out outcome
 		var updated, skipped []string
-		for _, r := range a.svc.ApplyUpdates(found, paths, false) {
-			switch {
-			case r.Updated:
-				updated = append(updated, r.Skill)
-			case errors.Is(r.Err, core.ErrModified):
-				skipped = append(skipped, r.Skill+" has local changes in the library")
-			case r.Err != nil:
-				skipped = append(skipped, r.Skill+": "+r.Err.Error())
+		var available bool
+		for _, c := range found.Checks {
+			switch c.State {
+			case core.Available:
+				available = true
+			case core.CheckFailed:
+				skipped = append(skipped, c.Skill.Path+": "+c.Err.Error())
+			case core.RemovedUpstream:
+				skipped = append(skipped, c.Skill.Path+" was removed upstream; the library keeps its copy")
 			}
 		}
-		a.c.Post(func() { a.updates.forget(updated...) })
-		if len(updated) > 0 {
-			for _, p := range places {
-				results, err := a.svc.RefreshCopies(p.scope, updated, false)
-				for _, r := range results {
-					out.warnings = append(out.warnings, warnings(r)...)
+		if available {
+			a.c.Post(func() { status.Set("Updating skills…") })
+			for _, r := range a.svc.ApplyUpdates(found, nil, false) {
+				switch {
+				case errors.Is(r.Err, core.ErrModified):
+					skipped = append(skipped, r.Skill+" has local changes in the library")
+				case r.Err != nil:
+					skipped = append(skipped, r.Skill+": "+r.Err.Error())
+				default:
+					updated = append(updated, r.Skill)
 				}
-				if err != nil {
+			}
+		}
+		if len(updated) > 0 {
+			for _, p := range d.places {
+				if _, err := a.svc.RefreshCopies(p.scope, updated, false); err != nil {
 					skipped = append(skipped, placeName(p.scope)+": "+err.Error())
 				}
 			}
 		}
-		if len(skipped) > 0 {
-			// Not ErrModified: confirming would force updates already applied.
-			out.err = errors.New(strings.Join(skipped, "\n"))
+		summary := plural(len(updated), "skill", "skills") + " updated"
+		if len(updated) == 0 && len(skipped) == 0 {
+			summary = "All up to date"
 		}
-		return out
+		a.c.Post(func() {
+			status.Set(summary)
+			a.c.Announce(summary)
+		})
+		if len(skipped) > 0 {
+			// Don't wrap ErrModified: retrying would force the whole batch.
+			return outcome{err: errors.New(strings.Join(skipped, "\n"))}
+		}
+		return outcome{}
 	}}, false)
 }
 
@@ -643,6 +550,6 @@ func (a *app) confirmRemove(sk core.Skill) {
 				out.warnings = append(out.warnings, plural(n, "copy", "copies")+" left in place as unmanaged files")
 			}
 			return out
-		}, then: func() { a.updates.forget(affected...) }}, false)
+		}}, false)
 	})
 }

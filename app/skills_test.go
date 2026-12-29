@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -187,12 +188,10 @@ func TestUpdateRefreshesCopies(t *testing.T) {
 	commitAll(t, h.path("pack"))
 	h.start()
 
-	h.click("Check for Updates")
-	h.want("Update All", "1 update available", "Update review")
-	if n := h.a.updates.available(); n != 1 {
-		t.Fatalf("available = %d, want 1", n)
-	}
+	h.want("Added ")
+	before := h.rect("Remove from Library…")
 	h.click("Update review")
+	h.want("✓ Updated", "Updated "+h.skill("review").Record.UpdatedAt.Local().Format("Jan 2, 2006"))
 	if body, _ := os.ReadFile(filepath.Join(h.skill("review").Dir, "SKILL.md")); !strings.Contains(string(body), "The new body.") {
 		t.Fatalf("library not updated: %s", body)
 	}
@@ -203,7 +202,15 @@ func TestUpdateRefreshesCopies(t *testing.T) {
 	if body, _ := os.ReadFile(filepath.Join(pl.Path, "SKILL.md")); !strings.Contains(string(body), "The new body.") {
 		t.Errorf("copy not refreshed: %s", body)
 	}
-	h.wantNo("Update All")
+	h.tt.Advance(4 * time.Second)
+	h.click("Update review")
+	h.want("✓ Up to date")
+	if h.rect("Remove from Library…") != before {
+		t.Error("the update result moved the toolbar buttons")
+	}
+	h.click("tdd")
+	h.want("Update tdd")
+	h.wantNo("✓ Up to date")
 }
 
 // A check that finds a skill unchanged at a new commit records it, and the
@@ -214,41 +221,19 @@ func TestUpdateAfterVerifiedCommit(t *testing.T) {
 	h.start()
 	writeFile(t, h.path("pack", "README.md"), "unrelated")
 	commitAll(t, h.path("pack"))
-	h.click("Check for Updates")
+	h.click("Update All Skills")
+	h.want("All up to date", "Added ")
 	writeSkill(t, h.path("pack", "skills", "review"), "review", "Use review.", "The new body.")
 	commitAll(t, h.path("pack"))
-	h.click("Check for Updates")
-	h.click("Update All")
+	h.click("Update All Skills")
 	if got := h.alert(); got.title != "" {
 		t.Fatalf("alert %q: %s", got.title, got.message)
 	}
-	h.want("The new body.")
+	h.want("The new body.", "1 skill updated")
+	h.wantNo("All up to date")
 }
 
-// Quitting removes the checkouts of a check that finished after the window
-// closed, when nothing posted to it runs.
-func TestQuitRemovesUpdateCheckouts(t *testing.T) {
-	h := newHarness(t)
-	t.Setenv("TMPDIR", h.path())
-	t.Setenv("TMP", h.path())
-	h.add(h.repo("pack", map[string]string{"review": "skills/review"}))
-	writeSkill(t, h.path("pack", "skills", "review"), "review", "Use review.", "The new body.")
-	commitAll(t, h.path("pack"))
-	h.start()
-	if err := h.tt.Click("Check for Updates"); err != nil {
-		t.Fatal(err)
-	}
-	h.a.work.Wait()
-	if left, _ := filepath.Glob(h.path("myskills-update-*")); len(left) == 0 {
-		t.Fatal("the check made no checkout")
-	}
-	h.a.close()
-	if left, _ := filepath.Glob(h.path("myskills-update-*")); len(left) != 0 {
-		t.Errorf("left behind: %v", left)
-	}
-}
-
-func TestNoUpdateForCurrentCopies(t *testing.T) {
+func TestLinkedSkillRefreshesOnlyOutdatedCopies(t *testing.T) {
 	h := newHarness(t)
 	dir := h.path("linked")
 	writeSkill(t, filepath.Join(dir, "review"), "review", "Use review.", "The body of review.")
@@ -259,27 +244,44 @@ func TestNoUpdateForCurrentCopies(t *testing.T) {
 	h.enable(proj, "review", core.EnableOptions{Mode: core.Copy})
 	h.start()
 	h.want("The body of review.")
-	h.wantNo("Update review")
+	h.wantNo("Update review", "Refresh Copies", "Added ")
+	writeSkill(t, filepath.Join(dir, "review"), "review", "Use review.", "New content.")
+	h.a.reload()
+	h.settle()
+	h.click("Refresh Copies")
+	h.want("review: Refreshed")
+	if h.status(proj).Enablements[0].Outdated() {
+		t.Fatal("copy still outdated")
+	}
 }
 
 func TestUpdateAll(t *testing.T) {
 	h := newHarness(t)
+	t.Setenv("TMPDIR", h.path())
+	t.Setenv("TMP", h.path())
 	h.add(h.repo("pack", map[string]string{"review": "skills/review", "tdd": "skills/tdd"}))
+	proj := h.project("web")
+	h.enable(proj, "review", core.EnableOptions{Mode: core.Copy})
 	for _, name := range []string{"review", "tdd"} {
 		writeSkill(t, h.path("pack", "skills", name), name, "Use "+name+".", "New "+name+".")
 	}
 	commitAll(t, h.path("pack"))
 	h.start()
 
-	h.click("Check for Updates")
-	h.click("Update All")
+	h.click("Search")
+	h.typeText("tdd")
+	h.click("Update All Skills")
+	h.want("2 skills updated")
+	if h.status(proj).Enablements[0].Outdated() {
+		t.Error("copy of the filtered-out skill is still outdated")
+	}
 	for _, name := range []string{"review", "tdd"} {
 		if body, _ := os.ReadFile(filepath.Join(h.skill(name).Dir, "SKILL.md")); !strings.Contains(string(body), "New "+name+".") {
 			t.Errorf("%s not updated: %s", name, body)
 		}
 	}
-	if h.a.updates.checkouts.Load() != nil || h.a.updates.available() != 0 {
-		t.Error("the check is kept after updating all")
+	if left, _ := filepath.Glob(h.path("myskills-update-*")); len(left) != 0 {
+		t.Errorf("left behind: %v", left)
 	}
 }
 
@@ -287,10 +289,7 @@ func TestRemoveFromLibrary(t *testing.T) {
 	h := newHarness(t)
 	h.add(h.repo("pack", map[string]string{"review": "skills/review", "tdd": "skills/tdd"}))
 	h.enable(core.Global, "review", core.EnableOptions{})
-	writeSkill(t, h.path("pack", "skills", "review"), "review", "Use review.", "The new body.")
-	commitAll(t, h.path("pack"))
 	h.start()
-	h.click("Check for Updates")
 
 	h.click("Remove from Library…")
 	h.wantAlert("Remove review from the library?")
@@ -304,10 +303,29 @@ func TestRemoveFromLibrary(t *testing.T) {
 	if got := h.enabled(core.Global); len(got) != 0 {
 		t.Errorf("global = %v, want nothing", got)
 	}
-	if n := h.a.updates.available(); n != 0 {
-		t.Errorf("available = %d, want 0", n)
-	}
 	h.want("tdd")
+}
+
+func TestUpdateAllReportsUnavailableSources(t *testing.T) {
+	h := newHarness(t)
+	h.add(h.repo("pack", map[string]string{"review": "skills/review"}))
+	writeSkill(t, h.path("tdd"), "tdd", "Use tdd.", "The body of tdd.")
+	h.add(h.path("tdd"))
+	h.start()
+	if err := os.Rename(h.path("pack"), h.path("moved")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(h.path("tdd", "SKILL.md")); err != nil {
+		t.Fatal(err)
+	}
+
+	h.click("Update All Skills")
+	h.wantAlert("Some updates were skipped")
+	h.want("review:", "tdd was removed upstream")
+	h.confirm("Some updates were skipped")
+	h.wantNo("All up to date")
+	h.click("tdd")
+	h.want("The body of tdd.")
 }
 
 func TestUpdateAllSkipsLocalChanges(t *testing.T) {
@@ -318,21 +336,27 @@ func TestUpdateAllSkipsLocalChanges(t *testing.T) {
 	}
 	commitAll(t, h.path("pack"))
 	writeFile(t, filepath.Join(h.skill("tdd").Dir, "mine.md"), "mine")
+	h.enable(core.Global, "review", core.EnableOptions{Mode: core.Copy, Agents: []string{"universal"}})
+	copyEdit := filepath.Join(h.status(core.Global).Enablements[0].Placements[0].Path, "mine.md")
+	writeFile(t, copyEdit, "mine")
 	h.start()
 
-	h.click("Check for Updates")
-	h.click("Update All")
+	h.click("Update All Skills")
 	h.wantAlert("Some updates were skipped")
 	if msg := h.alert().message; !strings.Contains(msg, "tdd has local changes in the library") {
 		t.Errorf("message = %q", msg)
 	}
 	h.confirm("Some updates were skipped")
-	// review is updated; tdd still offers its update, which asks first.
-	if h.a.updates.checkouts.Load() != nil {
-		t.Error("the check's checkouts are kept")
+	h.want("New review.", "1 skill updated", "Outdated")
+	if _, err := os.Stat(copyEdit); err != nil {
+		t.Fatal(err)
 	}
-	if _, ok := h.a.updates.checks.Peek()[h.skill("review").Path]; ok {
-		t.Error("review still has its check")
+	h.click("Update review")
+	h.confirm("Discard local changes?")
+	h.want("✓ Refreshed")
+	h.wantNo("Outdated")
+	if _, err := os.Stat(filepath.Join(h.skill("tdd").Dir, "mine.md")); err != nil {
+		t.Fatal(err)
 	}
 	h.click("tdd")
 	h.click("Update tdd")

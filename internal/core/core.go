@@ -101,9 +101,9 @@ func (s *Service) mutate(fn func(st *state) error) (err error) {
 	return err
 }
 
-// now is the timestamp written to records.
+// Keep the precision: an add and the first update can share a second.
 func now() time.Time {
-	return time.Now().UTC().Truncate(time.Second)
+	return time.Now().UTC()
 }
 
 // hidden reports whether a directory entry is skipped by scans: dot entries

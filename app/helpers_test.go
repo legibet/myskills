@@ -94,8 +94,6 @@ func (h *harness) working() string {
 		return "reading"
 	case h.a.busy.PeekLen() > 0:
 		return "busy"
-	case h.a.updates.checking.Peek().total > 0:
-		return "checking for updates"
 	case h.a.find.found.Peek().work != idle:
 		return "finding"
 	case h.tt.HasText("Loading SKILL.md…"):

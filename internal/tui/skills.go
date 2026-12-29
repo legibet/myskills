@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"charm.land/bubbles/v2/key"
@@ -838,11 +839,17 @@ func (a *app) updateSkills(msg tea.Msg) (tea.Cmd, bool) {
 		}
 		a.sk.updates = map[string]core.UpdateCheck{}
 		var avail, gone, failed int
+		var reload tea.Cmd
 		for _, c := range msg.checks {
 			a.sk.updates[c.Skill.Path] = c
 			switch c.State {
 			case core.Available:
 				avail++
+			case core.UpToDate:
+				// A check can advance the recorded commit without changing the skill.
+				if reload == nil && c.Commit != "" && c.Commit != c.Skill.Record.Commit {
+					reload = a.load()
+				}
 			case core.RemovedUpstream:
 				gone++
 			case core.CheckFailed:
@@ -850,7 +857,7 @@ func (a *app) updateSkills(msg tea.Msg) (tea.Cmd, bool) {
 			}
 		}
 		if avail+gone+failed == 0 {
-			return a.setStatus(stSuccess, "Everything is up to date"), true
+			return tea.Batch(reload, a.setStatus(stSuccess, "Everything is up to date")), true
 		}
 		var parts []string
 		if avail > 0 {
@@ -866,7 +873,7 @@ func (a *app) updateSkills(msg tea.Msg) (tea.Cmd, bool) {
 		if gone+failed > 0 {
 			kind = stWarn
 		}
-		return a.setStatus(kind, strings.Join(parts, " · ")), true
+		return tea.Batch(reload, a.setStatus(kind, strings.Join(parts, " · "))), true
 	case editedMsg:
 		a.pv.invalidate(msg.doc)
 		cmds := []tea.Cmd{a.load()}
@@ -1215,6 +1222,14 @@ func (a *app) skillPreview(w int) (item string, header []string, intro string, d
 	from := sanitize.Line(sk.SourceLabel())
 	if sk.Record != nil && sk.Record.Source.Type == "local" {
 		from = tildePath(sk.Record.Source.Path)
+	}
+	if label, date := sk.VersionDate(); label != "" {
+		version := label + " " + date.Format(time.DateOnly)
+		if room := w - ansi.StringWidth(version) - 3; room > 0 {
+			from = truncate(from, room) + " · " + version
+		} else {
+			from = version
+		}
 	}
 	header = []string{title, t.dim.Render(from), a.stateLine(r)}
 	var notes []string

@@ -85,8 +85,8 @@ func (a *app) focusSearch() {
 	}
 }
 
-// sidebar is the pages, under the window controls: Skills counts the
-// updates found, Projects the places that need attention.
+// sidebar is the pages under the window controls. Projects counts the
+// places that need attention.
 //
 // A page opens as the pointer goes down, and the press leaves the keyboard to
 // the page: a sidebar with the keyboard shows its choice in the accent, which
@@ -94,23 +94,26 @@ func (a *app) focusSearch() {
 func (a *app) sidebar() {
 	ui.Box().Style(s.Height(barHeight), s.NoShrink(true)).DragWindow()
 	ui.Sidebar(a.page, func() {
-		item := func(id string, icon *ui.SVG, label string, count func() int, color s.Color) {
+		item := func(id string, icon *ui.SVG, label string) {
 			it := ui.SidebarItem(id, icon, label).OnClick(func() { a.open(id) }).OnPointer(func(ev ui.PointerEvent) {
 				if ev.Kind == ui.PointerPress && ev.Button == 0 {
 					a.open(id)
 				}
 			})
-			it.Style(s.When(func() bool { return a.page.Get() != id }, rowHover)).Children(func() {
-				ui.Show(func() bool { return count() > 0 }, func() {
-					ui.Text(func() string { return strconv.Itoa(count()) }).Style(captionSize, strong, s.TextColor(color), s.FontFeatures("tnum"))
+			it.Style(s.When(func() bool { return a.page.Get() != id }, rowHover))
+			if id != pageProjects {
+				return
+			}
+			it.Children(func() {
+				ui.Show(func() bool { return a.attention() > 0 }, func() {
+					ui.Text(func() string { return strconv.Itoa(a.attention()) }).Style(captionSize, strong, s.TextColor(s.Palette.Warning), s.FontFeatures("tnum"))
 				})
 			})
 		}
-		none := func() int { return 0 }
-		item(pageSkills, iconSkills, "Skills", a.updates.available, s.Palette.Accent)
-		item(pageProjects, iconFolder, "Projects", a.attention, s.Palette.Warning)
-		item(pageFind, iconFind, "Find", none, s.Color{})
-		item(pageAgents, iconAgents, "Agents", none, s.Color{})
+		item(pageSkills, iconSkills, "Skills")
+		item(pageProjects, iconFolder, "Projects")
+		item(pageFind, iconFind, "Find")
+		item(pageAgents, iconAgents, "Agents")
 	}).Label("Pages").KeepFocus().FocusRing(false).Style(s.Background(s.Transparent), s.Padding(0, 10))
 	ui.Box().Style(s.Grow(1)).DragWindow()
 }
@@ -167,8 +170,8 @@ func detailHeader(title, description string, meta func()) {
 
 // webLink is a link to a page in the browser, in a detail's meta line.
 func webLink(label, url string) {
-	ui.Row().Style(s.Gap(4), s.Align(s.Center), s.NoShrink(true)).Children(func() {
-		ui.Link(label, url).Tooltip(url)
+	ui.Row().Style(s.Gap(4), s.Align(s.Center), s.MinWidth(0)).Children(func() {
+		ui.Link(label, url).Style(oneLine).TruncateMiddle().Tooltip(url)
 		glyph(iconExternal, 11)
 	})
 }

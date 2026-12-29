@@ -404,6 +404,34 @@ func TestCheckAndUpdate(t *testing.T) {
 	}
 }
 
+func TestUpdateAfterCheckRecordsNewCommit(t *testing.T) {
+	f := libraryFixture()
+	h := newHarness(t, f, projectOptions(), 120, 30)
+	h.cursorTo("tdd")
+	// An unrelated push changes the recorded commit but not the skill.
+	f.checks = []core.UpdateCheck{{Skill: f.lib[3], State: core.UpToDate, Commit: "second"}}
+	rec := *f.lib[3].Record
+	rec.Commit = "second"
+	f.lib[3].Record = &rec
+	h.press("U")
+	h.contains("Everything is up to date")
+
+	f.checks = []core.UpdateCheck{{Skill: f.lib[3], State: core.Available, Commit: "third"}}
+	h.press("u")
+	h.contains("✓ Updated tdd")
+}
+
+func TestSkillPreviewKeepsDateWithLongSource(t *testing.T) {
+	f := libraryFixture()
+	rec := f.lib[3].Record
+	rec.Source.URL = "https://github.com/acme/" + strings.Repeat("skills", 30) + ".git"
+	rec.InstalledAt = time.Date(2024, time.January, 3, 12, 0, 0, 0, time.Local)
+	rec.UpdatedAt = time.Date(2024, time.January, 5, 12, 0, 0, 0, time.Local)
+	h := newHarness(t, f, projectOptions(), 100, 30)
+	h.cursorTo("tdd")
+	h.contains("Updated 2024-01-05", "… · Updated")
+}
+
 func TestUpdateModifiedLibrarySkillAsks(t *testing.T) {
 	f := libraryFixture()
 	f.lib[3].Modified = true
