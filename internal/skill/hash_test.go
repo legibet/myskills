@@ -1,6 +1,9 @@
 package skill
 
 import (
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
 	"net"
 	"os"
 	"path/filepath"
@@ -203,5 +206,34 @@ func TestHashErrors(t *testing.T) {
 	defer func() { _ = l.Close() }()
 	if _, err := Hash(dir); err == nil || err.Error() != "s: unsupported file type" {
 		t.Errorf("socket: got %v", err)
+	}
+}
+
+func TestHashStreamingLargeAndEmptyFiles(t *testing.T) {
+	dir := t.TempDir()
+	// File larger than the 32 KiB streaming buffer so multiple reads are exercised.
+	large := strings.Repeat("0123456789abcdef", 6000) // 96,000 bytes
+	writeFile(t, filepath.Join(dir, "empty.txt"), "")
+	writeFile(t, filepath.Join(dir, "large.txt"), large)
+
+	// Compute expected v1:<sha256> directly from the format specification.
+	h := sha256.New()
+	writeSpecFile := func(rel, content string) {
+		var lenBuf [8]byte
+		h.Write([]byte{'F'})
+		binary.BigEndian.PutUint64(lenBuf[:], uint64(len(rel)))
+		h.Write(lenBuf[:])
+		h.Write([]byte(rel))
+		h.Write([]byte{0})
+		binary.BigEndian.PutUint64(lenBuf[:], uint64(len(content)))
+		h.Write(lenBuf[:])
+		h.Write([]byte(content))
+	}
+	writeSpecFile("empty.txt", "")
+	writeSpecFile("large.txt", large)
+	want := "v1:" + hex.EncodeToString(h.Sum(nil))
+
+	if got := mustHash(t, dir); got != want {
+		t.Errorf("got %s, want %s", got, want)
 	}
 }

@@ -7,11 +7,13 @@ import (
 	"errors"
 	"fmt"
 	"hash"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 )
 
 // Hash returns the content hash of dir as "v1:<hex sha256>" (docs/library.md).
@@ -75,32 +77,47 @@ type entry struct {
 	link string // a symlink's target
 }
 
+var hashBufPool = sync.Pool{
+	New: func() any {
+		b := make([]byte, 32*1024)
+		return &b
+	},
+}
+
 // hashEntries hashes entries as Hash describes, sorting them first.
 func hashEntries(entries []entry) (string, error) {
 	slices.SortFunc(entries, func(a, b entry) int { return strings.Compare(a.rel, b.rel) })
 	h := sha256.New()
+	var (
+		bufp   *[]byte
+		lenBuf [8]byte
+	)
+	defer func() {
+		if bufp != nil {
+			hashBufPool.Put(bufp)
+		}
+	}()
 	for _, e := range entries {
 		switch {
 		case e.mode.IsDir():
 			h.Write([]byte{'D'})
-			writeField(h, []byte(e.rel))
+			writeField(h, []byte(e.rel), &lenBuf)
 		case e.mode.IsRegular():
-			data, err := os.ReadFile(e.path)
-			if err != nil {
+			if bufp == nil {
+				if p, ok := hashBufPool.Get().(*[]byte); ok {
+					bufp = p
+				} else {
+					b := make([]byte, 32*1024)
+					bufp = &b
+				}
+			}
+			if err := hashFile(h, e, *bufp, &lenBuf); err != nil {
 				return "", err
 			}
-			var exec byte
-			if e.mode&0o111 != 0 {
-				exec = 1
-			}
-			h.Write([]byte{'F'})
-			writeField(h, []byte(e.rel))
-			h.Write([]byte{exec})
-			writeField(h, data)
 		case e.mode&fs.ModeSymlink != 0:
 			h.Write([]byte{'L'})
-			writeField(h, []byte(e.rel))
-			writeField(h, []byte(e.link))
+			writeField(h, []byte(e.rel), &lenBuf)
+			writeField(h, []byte(e.link), &lenBuf)
 		default:
 			return "", errors.New(e.rel + ": unsupported file type")
 		}
@@ -108,8 +125,49 @@ func hashEntries(entries []entry) (string, error) {
 	return "v1:" + hex.EncodeToString(h.Sum(nil)), nil
 }
 
-func writeField(h hash.Hash, b []byte) {
-	h.Write(binary.BigEndian.AppendUint64(nil, uint64(len(b))))
+func hashFile(h hash.Hash, e entry, buf []byte, lenBuf *[8]byte) error {
+	f, err := os.Open(e.path)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = f.Close() }()
+	info, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	size := info.Size()
+	var exec byte
+	if e.mode&0o111 != 0 {
+		exec = 1
+	}
+	h.Write([]byte{'F'})
+	writeField(h, []byte(e.rel), lenBuf)
+	h.Write([]byte{exec})
+	binary.BigEndian.PutUint64(lenBuf[:], uint64(size))
+	h.Write(lenBuf[:])
+	var n int64
+	for {
+		nr, rerr := f.Read(buf)
+		if nr > 0 {
+			h.Write(buf[:nr])
+			n += int64(nr)
+		}
+		if errors.Is(rerr, io.EOF) {
+			break
+		}
+		if rerr != nil {
+			return rerr
+		}
+	}
+	if n != size {
+		return fmt.Errorf("%s: file size changed while hashing", e.rel)
+	}
+	return nil
+}
+
+func writeField(h hash.Hash, b []byte, lenBuf *[8]byte) {
+	binary.BigEndian.PutUint64(lenBuf[:], uint64(len(b)))
+	h.Write(lenBuf[:])
 	h.Write(b)
 }
 

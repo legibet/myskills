@@ -8,8 +8,11 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 
 	"github.com/legibet/myskills/internal/agent"
 	"github.com/legibet/myskills/internal/git"
@@ -161,6 +164,72 @@ type Status struct {
 	Others      []Placement
 }
 
+// ScopeSnapshot is one scope's status and agent directories as read in a Snapshot.
+type ScopeSnapshot struct {
+	Scope  Scope
+	Status Status
+	Dirs   []AgentDir
+	Err    error
+}
+
+// Snapshot is a single-pass read of the library, agents, default agent IDs,
+// and every known scope (global first, then existing known projects).
+type Snapshot struct {
+	Library  []Skill
+	Agents   []agent.Agent
+	Defaults []string
+	Scopes   []ScopeSnapshot
+}
+
+// Snapshot reads config.json and lock.json once and returns the library,
+// agents, default agents, and per-scope status and agent directories.
+func (s *Service) Snapshot() (Snapshot, error) {
+	st, err := s.load()
+	if err != nil {
+		return Snapshot{}, err
+	}
+	lib, err := s.library(st.lock)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	scopes := knownScopes(st.lock)
+	snap := Snapshot{
+		Library:  lib,
+		Agents:   st.agents,
+		Defaults: st.cfg.DefaultAgents(),
+		Scopes:   make([]ScopeSnapshot, len(scopes)),
+	}
+	if len(scopes) == 0 {
+		return snap, nil
+	}
+	var (
+		cache copyHashCache
+		next  atomic.Int64
+		wg    sync.WaitGroup
+	)
+	workers := min(len(scopes), min(max(runtime.GOMAXPROCS(0), 4), 8))
+	for range workers {
+		wg.Go(func() {
+			for {
+				i := int(next.Add(1) - 1)
+				if i >= len(scopes) {
+					return
+				}
+				sc := scopes[i]
+				dirs := agentDirs(st.agents, sc)
+				status, err := s.status(st, sc, dirs, &cache)
+				ss := ScopeSnapshot{Scope: sc, Status: status, Err: err}
+				if err == nil {
+					ss.Dirs = toAgentDirs(dirs)
+				}
+				snap.Scopes[i] = ss
+			}
+		})
+	}
+	wg.Wait()
+	return snap, nil
+}
+
 // Status scans the skill directories of every known agent in the scope
 // (docs/enabling.md).
 func (s *Service) Status(sc Scope) (Status, error) {
@@ -168,7 +237,12 @@ func (s *Service) Status(sc Scope) (Status, error) {
 	if err != nil {
 		return Status{}, err
 	}
-	placements, err := s.scan(st, sc)
+	var cache copyHashCache
+	return s.status(st, sc, agentDirs(st.agents, sc), &cache)
+}
+
+func (s *Service) status(st *state, sc Scope, dirs []*agentDir, cache *copyHashCache) (Status, error) {
+	placements, err := s.scanDirs(st.lock, dirs)
 	if err != nil {
 		return Status{}, err
 	}
@@ -179,7 +253,7 @@ func (s *Service) Status(sc Scope) (Status, error) {
 		switch p.Kind {
 		case KindLink, KindCopy:
 			if p.Kind == KindCopy {
-				s.checkCopy(st.lock, &p)
+				s.checkCopyCached(st.lock, &p, cache)
 			}
 			i := slices.IndexFunc(enabled, func(e *Enablement) bool { return e.Skill == p.Skill })
 			if i < 0 {
@@ -323,9 +397,13 @@ func agentDirs(agents []agent.Agent, sc Scope) []*agentDir {
 // scan classifies the entries of every agent skill directory in the scope.
 // Copies are not hashed here; see checkCopy.
 func (s *Service) scan(st *state, sc Scope) ([]Placement, error) {
+	return s.scanDirs(st.lock, agentDirs(st.agents, sc))
+}
+
+func (s *Service) scanDirs(lock *store.Lock, dirs []*agentDir) ([]Placement, error) {
 	var all []Placement
-	for _, d := range agentDirs(st.agents, sc) {
-		placements, err := s.scanDir(st.lock, d)
+	for _, d := range dirs {
+		placements, err := s.scanDir(lock, d)
 		if err != nil {
 			return nil, err
 		}
@@ -414,17 +492,61 @@ func (s *Service) libraryPath(target string) (string, bool) {
 	return "", false
 }
 
+// copyHashCache memoizes skill.CopyHash results by library skill path for one
+// Status or Snapshot pass so concurrent workers compute each skill at most once.
+type copyHashCache struct {
+	mu      sync.Mutex
+	entries map[string]*copyHashEntry
+}
+
+type copyHashEntry struct {
+	done chan struct{}
+	hash string
+	err  error
+}
+
+func (c *copyHashCache) get(libPath string, compute func() (string, error)) (string, error) {
+	if c == nil {
+		return compute()
+	}
+	c.mu.Lock()
+	if c.entries == nil {
+		c.entries = map[string]*copyHashEntry{}
+	}
+	if e, ok := c.entries[libPath]; ok {
+		c.mu.Unlock()
+		<-e.done
+		return e.hash, e.err
+	}
+	e := &copyHashEntry{done: make(chan struct{})}
+	c.entries[libPath] = e
+	c.mu.Unlock()
+
+	e.hash, e.err = compute()
+	close(e.done)
+	return e.hash, e.err
+}
+
 // checkCopy sets Modified and Outdated on a copy placement. Unreadable
 // content counts as modified, so it is never deleted without force.
 //
 // Outdated compares what copying the library skill gives now with what it gave
 // at copy time, not with the copy, whose files the umask may have changed.
 func (s *Service) checkCopy(lock *store.Lock, p *Placement) {
+	s.checkCopyCached(lock, p, nil)
+}
+
+func (s *Service) checkCopyCached(lock *store.Lock, p *Placement, cache *copyHashCache) {
 	rec := lock.Copies[p.Path]
 	h, err := skill.Hash(p.Path)
 	p.Modified = err != nil || h != rec.Hash
-	entry, _, _ := strings.Cut(rec.Skill, "/")
-	h, err = skill.CopyHash(filepath.Join(s.paths.Skills, filepath.FromSlash(rec.Skill)), filepath.Join(s.paths.Skills, entry))
+	h, err = cache.get(rec.Skill, func() (string, error) {
+		entry, _, _ := strings.Cut(rec.Skill, "/")
+		return skill.CopyHash(
+			filepath.Join(s.paths.Skills, filepath.FromSlash(rec.Skill)),
+			filepath.Join(s.paths.Skills, entry),
+		)
+	})
 	p.Outdated = err == nil && h != rec.LibraryHash
 }
 

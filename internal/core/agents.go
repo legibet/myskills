@@ -34,15 +34,22 @@ type AgentDir struct {
 // one per resolved location: agents whose directories resolve to the same
 // place (.claude/skills → .agents/skills) share it, and its placements.
 func (s *Service) AgentDirs(sc Scope) ([]AgentDir, error) {
-	st, err := s.load()
+	agents, err := s.Agents()
 	if err != nil {
 		return nil, err
 	}
-	var dirs []AgentDir
-	for _, d := range agentDirs(st.agents, sc) {
-		dirs = append(dirs, AgentDir{Path: d.path, Agents: d.agents})
+	return toAgentDirs(agentDirs(agents, sc)), nil
+}
+
+func toAgentDirs(dirs []*agentDir) []AgentDir {
+	if len(dirs) == 0 {
+		return nil
 	}
-	return dirs, nil
+	out := make([]AgentDir, len(dirs))
+	for i, d := range dirs {
+		out[i] = AgentDir{Path: d.path, Agents: d.agents}
+	}
+	return out
 }
 
 // SetDefaultAgents sets the agents used for new enablements.

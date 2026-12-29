@@ -469,3 +469,46 @@ func TestSidebarPress(t *testing.T) {
 		t.Errorf("Find's field holds %q after typing, want the keyboard in it", got)
 	}
 }
+
+func TestLazySkillDocAndRapidSwitching(t *testing.T) {
+	h := newHarness(t)
+	h.add(h.repo("pack", map[string]string{
+		"alpha": "skills/alpha",
+		"beta":  "skills/beta",
+		"gamma": "skills/gamma",
+	}))
+	// Add optional frontmatter fields to gamma to verify frontmatter + body render lazily.
+	writeFile(t, filepath.Join(h.skill("gamma").Dir, "SKILL.md"),
+		"---\nname: gamma\ndescription: Use gamma.\nlicense: Apache-2.0\ncompatibility: Claude Code\n---\n# gamma\n\nThe body of gamma.\n")
+	// Add an invalid skill to ensure it renders no SKILL.md and never hangs.
+	writeFile(t, filepath.Join(h.home, ".myskills", "skills", "broken", "SKILL.md"), "not frontmatter")
+
+	h.start()
+	h.want("The body of alpha.")
+	h.wantNo("The body of beta.", "The body of gamma.")
+
+	// Rapidly switch skills without settling between clicks: only the final
+	// selected skill's document should be shown.
+	if err := h.tt.Click("beta"); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.tt.Click("gamma"); err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+	h.want("Apache-2.0", "Claude Code", "The body of gamma.")
+	h.wantNo("The body of alpha.", "The body of beta.", "Loading SKILL.md…")
+
+	// A reload while gamma stays selected refreshes its SKILL.md body.
+	writeFile(t, filepath.Join(h.skill("gamma").Dir, "SKILL.md"),
+		"---\nname: gamma\ndescription: Use gamma.\nlicense: Apache-2.0\n---\n# gamma\n\nUpdated gamma body.\n")
+	h.a.reload()
+	h.settle()
+	h.want("Updated gamma body.")
+	h.wantNo("The body of gamma.")
+
+	// Selecting an invalid skill clears the document without hanging.
+	h.click("broken")
+	h.want("This skill can't be enabled:")
+	h.wantNo("Updated gamma body.", "Loading SKILL.md…")
+}

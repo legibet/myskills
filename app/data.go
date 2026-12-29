@@ -18,7 +18,6 @@ import (
 type data struct {
 	lib      []core.Skill
 	dup      map[string]bool // names several skills share
-	docs     map[string]doc  // SKILL.md of the valid skills, by library path
 	places   []place         // global first, then the projects by name
 	agents   []agent.Agent
 	defaults []string // default agent ids
@@ -40,45 +39,30 @@ type doc struct {
 
 // read reads everything the pages show.
 func read(svc *core.Service) (*data, error) {
-	d := &data{docs: map[string]doc{}}
-	var err error
-	if d.lib, err = svc.Library(); err != nil {
-		return nil, err
-	}
-	d.dup = core.DuplicateNames(d.lib)
-	for _, sk := range d.lib {
-		if !sk.Valid() {
-			continue
-		}
-		meta, err := skill.Read(sk.Dir)
-		if err != nil {
-			continue
-		}
-		body, _ := skill.Body(sk.Dir)
-		d.docs[sk.Path] = doc{meta: meta, body: body}
-	}
-	scopes, err := svc.Scopes()
+	snap, err := svc.Snapshot()
 	if err != nil {
 		return nil, err
 	}
-	for _, sc := range scopes {
-		p := place{scope: sc}
-		if p.status, p.err = svc.Status(sc); p.err == nil {
-			p.dirs, p.err = svc.AgentDirs(sc)
+	d := &data{
+		lib:      snap.Library,
+		dup:      core.DuplicateNames(snap.Library),
+		places:   make([]place, len(snap.Scopes)),
+		agents:   snap.Agents,
+		defaults: snap.Defaults,
+	}
+	for i, sc := range snap.Scopes {
+		d.places[i] = place{
+			scope:  sc.Scope,
+			status: sc.Status,
+			dirs:   sc.Dirs,
+			err:    sc.Err,
 		}
-		d.places = append(d.places, p)
 	}
-	slices.SortStableFunc(d.places[1:], func(x, y place) int {
-		return cmp.Or(strings.Compare(placeName(x.scope), placeName(y.scope)), strings.Compare(x.scope.Root, y.scope.Root))
-	})
-	if d.agents, err = svc.Agents(); err != nil {
-		return nil, err
+	if len(d.places) > 1 {
+		slices.SortStableFunc(d.places[1:], func(x, y place) int {
+			return cmp.Or(strings.Compare(placeName(x.scope), placeName(y.scope)), strings.Compare(x.scope.Root, y.scope.Root))
+		})
 	}
-	cfg, err := svc.Config()
-	if err != nil {
-		return nil, err
-	}
-	d.defaults = cfg.DefaultAgents()
 	return d, nil
 }
 

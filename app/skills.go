@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -240,12 +241,70 @@ func (a *app) skillDetail(path string) {
 		ui.Show(func() bool { return sk.Get().Valid() }, func() {
 			section("Enabled in", func() { a.enabledIn(path) })
 		})
-		doc := derive(func() doc { return a.data.Get().docs[path] })
-		ui.Dynamic(func() {
-			if d := doc.Get(); d.meta.Name != "" {
-				docView(d)
+		a.skillDoc(path)
+	})
+}
+
+type docRequest struct {
+	data *data
+	dir  string
+}
+
+// skillDoc loads SKILL.md off the main thread for the selected skill and
+// refreshes it when a reload replaces a.data, discarding stale results.
+func (a *app) skillDoc(path string) {
+	loaded := ui.NewSignalFunc(doc{}, func(x, y doc) bool { return reflect.DeepEqual(x, y) })
+	loading := ui.NewSignal(false)
+	var seq uint64
+	disposed := false
+	ui.OnCleanup(func() {
+		disposed = true
+		seq++
+	})
+	ui.Watch(func() docRequest {
+		d := a.data.Get()
+		sk, ok := d.skill(path)
+		if !ok || !sk.Valid() {
+			return docRequest{data: d}
+		}
+		return docRequest{data: d, dir: sk.Dir}
+	}, func(req, _ docRequest) {
+		seq++
+		gen := seq
+		if req.dir == "" {
+			loading.Set(false)
+			loaded.Set(doc{})
+			return
+		}
+		if loaded.Peek().meta.Name == "" {
+			loading.Set(true)
+		}
+		go func() {
+			var out doc
+			if meta, err := skill.Read(req.dir); err == nil {
+				body, _ := skill.Body(req.dir)
+				out = doc{meta: meta, body: body}
 			}
-		})
+			a.c.Post(func() {
+				if disposed || seq != gen {
+					return
+				}
+				loading.Set(false)
+				loaded.Set(out)
+			})
+		}()
+	})
+	ui.Dynamic(func() {
+		if d := loaded.Get(); d.meta.Name != "" {
+			docView(d)
+			return
+		}
+		if loading.Get() {
+			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+				spinner("Loading")
+				ui.Text("Loading SKILL.md…").Style(small)
+			})
+		}
 	})
 }
 

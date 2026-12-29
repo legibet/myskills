@@ -72,6 +72,10 @@ func (s *Service) Library() ([]Skill, error) {
 	if err != nil {
 		return nil, err
 	}
+	return s.library(lock)
+}
+
+func (s *Service) library(lock *store.Lock) ([]Skill, error) {
 	lib, err := s.scanLibrary(lock)
 	if err != nil {
 		return nil, err
