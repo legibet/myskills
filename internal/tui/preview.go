@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
@@ -107,6 +108,31 @@ func (p *previewer) body(d doc, width int, t theme) (out string, ready bool, err
 		return "", true, l.err
 	}
 	return "", false, nil
+}
+
+// previewBody returns the rendered markdown or fallback notice for d and a
+// command to load it when not yet cached and allowRequest is true.
+func previewBody(ctx context.Context, pv *previewer, d doc, width int, t theme, allowRequest bool) (string, tea.Cmd) {
+	wrap := min(width, 100)
+	body, ready, err := pv.body(d, wrap, t)
+	switch {
+	case ready && errors.Is(err, fs.ErrNotExist):
+		return t.hint.Render("No SKILL.md to preview"), nil
+	case ready && err != nil:
+		return t.warn.Render("Preview unavailable: " + sanitize.Line(err.Error())), nil
+	case ready:
+		return body, nil
+	default:
+		var notice string
+		if d.remote {
+			notice = t.hint.Render("Loading preview…")
+		}
+		var cmd tea.Cmd
+		if allowRequest {
+			cmd = pv.request(ctx, d, wrap, t)
+		}
+		return notice, cmd
+	}
 }
 
 // request returns a command that loads and renders d, unless that is done or

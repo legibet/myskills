@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"errors"
+	"io/fs"
 	"slices"
 	"strings"
 	"testing"
@@ -127,5 +129,55 @@ func TestPickCancel(t *testing.T) {
 	p := newPicker(pickerFixture())
 	if !drivePicker(p, "space", "esc") || p.picked != nil {
 		t.Fatalf("esc should cancel with nil, got %v", p.picked)
+	}
+}
+
+func TestPickLayoutSizes(t *testing.T) {
+	p := newPicker(pickerFixture())
+
+	_, _ = p.Update(windowSize(39, 10))
+	if v := stripView(p.View().Content); !strings.Contains(v, "Make the terminal a little larger") {
+		t.Fatalf("too-small picker view lacks notice:\n%s", v)
+	}
+
+	_, _ = p.Update(windowSize(80, 24))
+	v := stripView(p.View().Content)
+	if strings.Contains(v, "│") {
+		t.Fatalf("narrow picker view should not render split separator:\n%s", v)
+	}
+	if !strings.Contains(v, "First.") {
+		t.Fatalf("narrow picker view should show selected description:\n%s", v)
+	}
+
+	drivePicker(p)
+	v = stripView(p.View().Content)
+	if !strings.Contains(v, "│") || !strings.Contains(v, "Body of /c/one") {
+		t.Fatalf("wide picker view should render split pane and preview:\n%s", v)
+	}
+}
+
+func TestPickPreviewErrors(t *testing.T) {
+	read := readSkill
+	t.Cleanup(func() { readSkill = read })
+	readSkill = func(dir string) (string, error) {
+		switch dir {
+		case "/c/one":
+			return "", fs.ErrNotExist
+		case "/c/two":
+			return "", errors.New("permission denied")
+		default:
+			return read(dir)
+		}
+	}
+
+	p := newPicker(pickerFixture())
+	drivePicker(p)
+	if v := stripView(p.View().Content); !strings.Contains(v, "No SKILL.md to preview") {
+		t.Fatalf("missing SKILL.md view lacks notice:\n%s", v)
+	}
+
+	drivePicker(p, "down")
+	if v := stripView(p.View().Content); !strings.Contains(v, "Preview unavailable: permission denied") {
+		t.Fatalf("unreadable SKILL.md view lacks error notice:\n%s", v)
 	}
 }

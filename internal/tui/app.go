@@ -3,7 +3,6 @@ package tui
 import (
 	"context"
 	"errors"
-	"io/fs"
 	"os/exec"
 	"runtime"
 	"slices"
@@ -596,18 +595,39 @@ type layout struct {
 	bodyH        int
 }
 
-func (a *app) layout() layout {
-	helpH := lipgloss.Height(a.helpView())
+func computeLayout(width, height, chromeH int) layout {
 	l := layout{
-		wide:  a.width >= wideWidth,
-		listW: max(0, a.width-2),
-		bodyH: max(1, a.height-4-helpH),
+		wide:  width >= wideWidth,
+		listW: max(0, width-2),
+		bodyH: max(1, height-chromeH),
 	}
 	if l.wide {
-		l.listW = max(44, min(a.width*9/20, 72))
-		l.prevW = a.width - l.listW - 5 // margins and " │ "
+		l.listW = max(44, min(width*9/20, 72))
+		l.prevW = width - l.listW - 5 // margins and " │ "
 	}
 	return l
+}
+
+func tooSmallView(width, height int, t theme) (string, bool) {
+	if width >= 40 && height >= 10 {
+		return "", false
+	}
+	return lipgloss.Place(width, height, lipgloss.Center, lipgloss.Center,
+		t.dim.Render(truncate("Make the terminal a little larger", width))), true
+}
+
+func splitPane(list, prev string, l layout, t theme) string {
+	list = fitBlock(list, l.listW, l.bodyH)
+	if !l.wide {
+		return " " + indent(list)
+	}
+	sep := strings.TrimSuffix(strings.Repeat(t.rule.Render("│")+"\n", l.bodyH), "\n")
+	return lipgloss.JoinHorizontal(lipgloss.Top, " ", list, " ", sep, " ", prev, " ")
+}
+
+func (a *app) layout() layout {
+	helpH := lipgloss.Height(a.helpView())
+	return computeLayout(a.width, a.height, 4+helpH)
 }
 
 // View renders the frame. The frame shows names and paths from disk, config
@@ -625,9 +645,8 @@ func (a *app) render() string {
 		return ""
 	}
 	t := a.th
-	if a.width < 40 || a.height < 10 {
-		return lipgloss.Place(a.width, a.height, lipgloss.Center, lipgloss.Center,
-			t.dim.Render(truncate("Make the terminal a little larger", a.width)))
+	if s, ok := tooSmallView(a.width, a.height, t); ok {
+		return s
 	}
 	l := a.layout()
 	s := strings.Join([]string{
@@ -725,12 +744,11 @@ func (a *app) bodyView(l layout) string {
 		}
 		list = a.skillsListView(l.listW, l.bodyH)
 	}
-	if !l.wide {
-		return " " + indent(fitBlock(list, l.listW, l.bodyH))
+	var prev string
+	if l.wide {
+		prev = a.pv.view(a.th, l.prevW, l.bodyH)
 	}
-	sep := strings.TrimSuffix(strings.Repeat(a.th.rule.Render("│")+"\n", l.bodyH), "\n")
-	return lipgloss.JoinHorizontal(lipgloss.Top,
-		" ", fitBlock(list, l.listW, l.bodyH), " ", sep, " ", a.pv.view(a.th, l.prevW, l.bodyH), " ")
+	return splitPane(list, prev, l, a.th)
 }
 
 // indent prefixes every line but the first with one space (the first gets
@@ -841,23 +859,9 @@ func (a *app) syncPreview(l layout) tea.Cmd {
 	content := intro
 	var cmd tea.Cmd
 	if d != nil {
-		wrap := min(w, 100)
-		body, ready, err := a.pv.body(*d, wrap, a.th)
-		switch {
-		case ready && errors.Is(err, fs.ErrNotExist):
-			content = joinBlocks(content, a.th.hint.Render("No SKILL.md to preview"))
-		case ready && err != nil:
-			content = joinBlocks(content, a.th.warn.Render("Preview unavailable: "+sanitize.Line(err.Error())))
-		case ready:
-			content = joinBlocks(content, body)
-		default:
-			if d.remote {
-				content = joinBlocks(content, a.th.hint.Render("Loading preview…"))
-			}
-			if !d.remote || a.fd.settled == d.key {
-				cmd = a.pv.request(a.ctx, *d, wrap, a.th)
-			}
-		}
+		var body string
+		body, cmd = previewBody(a.ctx, &a.pv, *d, w, a.th, !d.remote || a.fd.settled == d.key)
+		content = joinBlocks(content, body)
 	}
 	a.pv.show(item, header, content, w, l.bodyH)
 	return cmd

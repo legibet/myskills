@@ -2,8 +2,6 @@ package tui
 
 import (
 	"context"
-	"errors"
-	"io/fs"
 	"strings"
 
 	"charm.land/bubbles/v2/help"
@@ -151,19 +149,8 @@ func (p *picker) key(msg tea.KeyPressMsg) tea.Cmd {
 	return nil
 }
 
-type pickerLayout struct {
-	wide         bool
-	listW, prevW int
-	bodyH        int
-}
-
-func (p *picker) layout() pickerLayout {
-	l := pickerLayout{wide: p.width >= wideWidth, listW: max(0, p.width-2), bodyH: max(1, p.height-5)}
-	if l.wide {
-		l.listW = max(44, min(p.width*9/20, 72))
-		l.prevW = p.width - l.listW - 5
-	}
-	return l
+func (p *picker) layout() layout {
+	return computeLayout(p.width, p.height, 5)
 }
 
 func (p *picker) sync() tea.Cmd {
@@ -174,22 +161,8 @@ func (p *picker) sync() tea.Cmd {
 	}
 	c := p.f.Candidates[p.list.cursor]
 	header, intro := candidatePreview(p.th, c, p.from, false, l.prevW)
-	d := dirDoc(c.Dir)
-	wrap := min(l.prevW, 100)
-	content := intro
-	var cmd tea.Cmd
-	body, ready, err := p.pv.body(d, wrap, p.th)
-	switch {
-	case ready && errors.Is(err, fs.ErrNotExist):
-		content = joinBlocks(content, p.th.hint.Render("No SKILL.md to preview"))
-	case ready && err != nil:
-		content = joinBlocks(content, p.th.warn.Render("Preview unavailable: "+sanitize.Line(err.Error())))
-	case ready:
-		content = joinBlocks(content, body)
-	default:
-		cmd = p.pv.request(context.Background(), d, wrap, p.th)
-	}
-	p.pv.show(c.Dir, header, content, l.prevW, l.bodyH)
+	body, cmd := previewBody(context.Background(), &p.pv, dirDoc(c.Dir), l.prevW, p.th, true)
+	p.pv.show(c.Dir, header, joinBlocks(intro, body), l.prevW, l.bodyH)
 	return cmd
 }
 
@@ -207,9 +180,8 @@ func (p *picker) render() string {
 		return ""
 	}
 	t := p.th
-	if p.width < 40 || p.height < 10 {
-		return lipgloss.Place(p.width, p.height, lipgloss.Center, lipgloss.Center,
-			t.dim.Render(truncate("Make the terminal a little larger", p.width)))
+	if s, ok := tooSmallView(p.width, p.height, t); ok {
+		return s
 	}
 	l := p.layout()
 	n := 0
@@ -225,14 +197,11 @@ func (p *picker) render() string {
 	}
 	header := " " + layoutLine(p.width-2, t.title.Render("myskills")+"    "+t.dim.Render("Add from ")+t.bold.Render(from), right)
 
-	list := fitBlock(p.listView(l.listW, l.bodyH), l.listW, l.bodyH)
-	var body string
+	var prev string
 	if l.wide {
-		sep := strings.TrimSuffix(strings.Repeat(t.rule.Render("│")+"\n", l.bodyH), "\n")
-		body = lipgloss.JoinHorizontal(lipgloss.Top, " ", list, " ", sep, " ", p.pv.view(t, l.prevW, l.bodyH), " ")
-	} else {
-		body = " " + indent(list)
+		prev = p.pv.view(t, l.prevW, l.bodyH)
 	}
+	body := splitPane(p.listView(l.listW, l.bodyH), prev, l, t)
 
 	status := ""
 	switch {
