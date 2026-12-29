@@ -713,6 +713,8 @@ func TestUpdateSkipsModifiedCopy(t *testing.T) {
 	if strings.Contains(r.out, "already copied") {
 		t.Errorf("skipped copy reported as fine:\n%s", r.out)
 	}
+	r = e.ok(proj, "status")
+	contains(t, r.out, "tdd  copy  Universal  outdated, modified, partial")
 	r = e.ok(proj, "update", "--force")
 	contains(t, r.out, filepath.FromSlash("✓ refreshed tdd → .agents/skills/tdd (Universal)"))
 }
@@ -844,6 +846,10 @@ func TestAgents(t *testing.T) {
 func TestFind(t *testing.T) {
 	e := newEnv(t)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/search" && r.URL.Query().Get("q") == "nothing" {
+			_, _ = w.Write([]byte(`{"skills":[]}`))
+			return
+		}
 		if r.URL.Path != "/api/search" || r.URL.Query().Get("q") != "pdf tools" || r.URL.Query().Get("limit") != "5" {
 			http.Error(w, "bad request "+r.URL.String(), http.StatusBadRequest)
 			return
@@ -857,6 +863,9 @@ func TestFind(t *testing.T) {
 
 	r := e.ok(e.home, "find", "pdf", "tools", "-n", "5")
 	contains(t, r.out, "anthropics/skills@pdf  12345  PDF tools\nother/repo@pdf-lite    7      pdf-lite\n")
+
+	r = e.ok(e.home, "find", "nothing")
+	contains(t, r.out, "No skills found.")
 
 	r = e.ok(e.home, "find", "pdf tools", "--limit", "5", "--json")
 	got := decode[findJSON](t, r.out).Results
