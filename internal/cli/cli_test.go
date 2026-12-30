@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/legibet/myskills/internal/core"
+	"github.com/legibet/myskills/internal/store"
 )
 
 // env is an isolated home in which myskills runs in-process.
@@ -878,10 +879,33 @@ func TestFind(t *testing.T) {
 	r = e.ok(e.home, "find", "nothing")
 	contains(t, r.out, "No skills found.")
 
+	r = e.ok(e.home, "find", "nothing", "--json")
+	if strings.TrimSpace(r.out) != "{\n  \"results\": []\n}" {
+		t.Errorf("empty find JSON = %s", r.out)
+	}
+
 	r = e.ok(e.home, "find", "pdf tools", "--limit", "5", "--json")
 	got := decode[findJSON](t, r.out).Results
 	if len(got) != 2 || got[0].Source != "anthropics/skills" || got[0].SkillID != "pdf" || got[0].Installs != 12345 || got[0].InLibrary != "" {
 		t.Errorf("find JSON = %s", r.out)
+	}
+
+	writeSkill(t, e.libDir("pdf"), "pdf", "body")
+	if err := store.SaveLock(filepath.Join(e.home, ".myskills", "lock.json"), &store.Lock{
+		Skills: map[string]store.SkillRecord{
+			"pdf": {Source: store.Source{Type: "git", URL: "https://github.com/anthropics/skills.git"}},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	r = e.ok(e.home, "find", "pdf", "tools", "-n", "5")
+	contains(t, r.out, "anthropics/skills@pdf  12345  PDF tools  in library\nother/repo@pdf-lite    7      pdf-lite\n")
+
+	r = e.ok(e.home, "find", "pdf tools", "--limit", "5", "--json")
+	got = decode[findJSON](t, r.out).Results
+	if len(got) != 2 || got[0].InLibrary != "pdf" || got[1].InLibrary != "" {
+		t.Errorf("find JSON with installed skill = %s", r.out)
 	}
 
 	r = e.fails(e.home, "find")
