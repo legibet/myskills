@@ -101,7 +101,7 @@ func TestUpdateAvailableAndApply(t *testing.T) {
 	}
 
 	res := e.svc.ApplyUpdates(u, nil, false)
-	if len(res) != 1 || !res[0].Updated || res[0].Err != nil || res[0].Skill != "alpha" {
+	if len(res) != 1 || res[0].Err != nil || res[0].Skill != "alpha" {
 		t.Fatalf("apply = %+v", res)
 	}
 	lib := e.libDir("alpha")
@@ -153,12 +153,12 @@ func TestUpdateSkipsModified(t *testing.T) {
 	}
 	res := e.svc.ApplyUpdates(u, []string{"alpha"}, false)
 	wantErr(t, res[0].Err, ErrModified, "alpha")
-	if res[0].Updated || !exists(filepath.Join(e.libDir("alpha"), "mine.md")) {
+	if !exists(filepath.Join(e.libDir("alpha"), "mine.md")) {
 		t.Fatal("modified skill updated without force")
 	}
 
 	res = e.svc.ApplyUpdates(u, nil, true)
-	if !res[0].Updated || exists(filepath.Join(e.libDir("alpha"), "mine.md")) {
+	if res[0].Err != nil || exists(filepath.Join(e.libDir("alpha"), "mine.md")) {
 		t.Errorf("forced update = %+v", res)
 	}
 	if res := e.svc.ApplyUpdates(u, []string{"other"}, true); len(res) != 0 {
@@ -202,7 +202,7 @@ func TestUpdateRechecksTheSkillBeforeSwapping(t *testing.T) {
 
 			res := e.svc.ApplyUpdates(u, nil, tt.force)
 			wantErr(t, res[0].Err, tt.kind, "alpha")
-			if res[0].Updated || !exists(filepath.Join(dest, tt.kept)) {
+			if !exists(filepath.Join(dest, tt.kept)) {
 				t.Errorf("apply = %+v; %s lost", res, tt.kept)
 			}
 		})
@@ -245,7 +245,7 @@ func TestUpdateAnnotatedTag(t *testing.T) {
 	if u.Checks[0].State != Available || u.Checks[0].Commit == tagged {
 		t.Fatalf("moved tag: %+v", u.Checks[0])
 	}
-	if res := e.svc.ApplyUpdates(u, nil, false); !res[0].Updated {
+	if res := e.svc.ApplyUpdates(u, nil, false); res[0].Err != nil {
 		t.Fatalf("apply = %+v", res)
 	}
 	if !strings.Contains(readFile(t, filepath.Join(e.libDir("alpha"), "SKILL.md")), "v2") {
@@ -267,7 +267,7 @@ func TestUpdateLocalSource(t *testing.T) {
 	if u.Checks[0].State != Available || u.Checks[0].Commit != "" {
 		t.Fatalf("check = %+v", u.Checks[0])
 	}
-	if res := e.svc.ApplyUpdates(u, nil, false); !res[0].Updated {
+	if res := e.svc.ApplyUpdates(u, nil, false); res[0].Err != nil {
 		t.Fatalf("apply = %+v", res)
 	}
 	if !strings.Contains(readFile(t, filepath.Join(e.libDir("my-tool"), "SKILL.md")), "v2") {
@@ -370,7 +370,7 @@ func TestUpdateFailedSwapRestores(t *testing.T) {
 	rename = func(string, string) error { return errors.New("disk full") }
 	defer func() { rename = os.Rename }()
 	res := e.svc.ApplyUpdates(u, nil, false)
-	if res[0].Updated || res[0].Err == nil || !strings.Contains(res[0].Err.Error(), "disk full") {
+	if res[0].Err == nil || !strings.Contains(res[0].Err.Error(), "disk full") {
 		t.Fatalf("apply = %+v", res)
 	}
 	if got := readFile(t, filepath.Join(e.libDir("alpha"), "SKILL.md")); got != content {
@@ -395,14 +395,14 @@ func TestUpdateStaleCheck(t *testing.T) {
 	// Another process updates to v3 after the check.
 	writeSkill(t, filepath.Join(dir, "alpha"), "alpha", "v3")
 	commitAll(t, dir, "v3")
-	if res := e.svc.ApplyUpdates(e.check("alpha"), nil, false); !res[0].Updated {
+	if res := e.svc.ApplyUpdates(e.check("alpha"), nil, false); res[0].Err != nil {
 		t.Fatalf("apply = %+v", res)
 	}
 	before := e.lock().Skills["alpha"]
 
 	for _, force := range []bool{false, true} {
 		res := e.svc.ApplyUpdates(stale, nil, force)
-		if res[0].Updated || res[0].Err == nil || !strings.Contains(res[0].Err.Error(), "changed since it was checked") {
+		if res[0].Err == nil || !strings.Contains(res[0].Err.Error(), "changed since it was checked") {
 			t.Errorf("force %v: apply = %+v", force, res)
 		}
 	}
@@ -444,7 +444,7 @@ func TestUpdateRefusesSymlinkOnTheWay(t *testing.T) {
 	}
 	symlink(t, outside, e.libDir("pack"))
 	res := e.svc.ApplyUpdates(u, nil, true)
-	if res[0].Updated || res[0].Err == nil || !strings.Contains(res[0].Err.Error(), "not a folder in the library") {
+	if res[0].Err == nil || !strings.Contains(res[0].Err.Error(), "not a folder in the library") {
 		t.Fatalf("apply = %+v", res)
 	}
 	if got := readFile(t, filepath.Join(outside, "alpha", "SKILL.md")); !strings.Contains(got, "alpha body") {

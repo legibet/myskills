@@ -264,9 +264,8 @@ func (s *Service) recordVerifiedCommits(checks []UpdateCheck) error {
 
 // UpdateResult is the outcome of updating one skill.
 type UpdateResult struct {
-	Skill   string // library path
-	Updated bool
-	Err     error // ErrModified when skipped for local changes, or a failure
+	Skill string // library path
+	Err   error  // ErrModified when skipped for local changes, or a failure
 }
 
 // ApplyUpdates installs every Available check among paths (all when nil).
@@ -283,7 +282,6 @@ func (s *Service) ApplyUpdates(u *Updates, paths []string, force bool) []UpdateR
 		for i, c := range picks {
 			results[i] = UpdateResult{Skill: c.Skill.Path}
 			results[i].Err = s.applyUpdate(st.lock, c, force)
-			results[i].Updated = results[i].Err == nil
 		}
 		return nil
 	})
