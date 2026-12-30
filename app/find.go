@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -480,8 +481,8 @@ func (a *app) previewOf(r findRow) *ui.Async[doc] {
 				case err != nil:
 					reply.Reject(err)
 				default:
-					meta, _ := skill.Parse([]byte(md))
-					d := doc{meta: meta, body: skill.StripFrontmatter(md)}
+					sd, _ := skill.ParseDocument([]byte(md))
+					d := doc{meta: sd.Meta, body: sd.Body}
 					a.find.previews[r.key] = d
 					reply.Resolve(d)
 				}
@@ -655,8 +656,13 @@ func (a *app) fetch(spec source.Spec) {
 			a.find.hold(fetched) // the page's, until the query changes
 			for _, c := range fetched.Candidates {
 				var pv preview
-				pv.meta, _ = skill.ReadFile(filepath.Join(c.Dir, skill.FileName))
-				pv.body, pv.err = skill.Body(c.Dir)
+				data, err := os.ReadFile(filepath.Join(c.Dir, skill.FileName))
+				if err != nil {
+					pv.err = err
+				} else {
+					sd, _ := skill.ParseDocument(data)
+					pv.meta, pv.body = sd.Meta, sd.Body
+				}
 				docs[candidateKey(c)] = pv
 			}
 		}

@@ -235,3 +235,135 @@ func TestBody(t *testing.T) {
 		t.Error("no error for a missing SKILL.md")
 	}
 }
+
+func TestParseDocument(t *testing.T) {
+	tests := []struct {
+		name    string
+		content string
+		want    Document
+		wantErr string
+	}{
+		{
+			name:    "valid",
+			content: "---\nname: tdd\ndescription: Test first.\nlicense: MIT\n---\n\n  \n    # TDD\n\nBody.\n",
+			want: Document{
+				Meta: Metadata{Name: "tdd", Description: "Test first.", License: "MIT"},
+				Body: "    # TDD\n\nBody.\n",
+			},
+		},
+		{
+			name:    "invalid frontmatter keeps stripped body",
+			content: "---\nname: Bad_Name\ndescription: d\n---\n\n# Body\n",
+			want:    Document{Body: "# Body\n"},
+			wantErr: `name "Bad_Name" must be lowercase letters, digits and hyphens`,
+		},
+		{
+			name:    "invalid yaml keeps stripped body",
+			content: "---\nname: [tdd\n---\n\n# Body\n",
+			want:    Document{Body: "# Body\n"},
+			wantErr: "invalid frontmatter",
+		},
+		{
+			name:    "invalid utf-8 with frontmatter keeps stripped body",
+			content: "---\nname: tdd\ndescription: \xff\n---\n\n# Body\n",
+			want:    Document{Body: "# Body\n"},
+			wantErr: "not valid UTF-8",
+		},
+		{
+			name:    "invalid utf-8 without frontmatter keeps raw input",
+			content: "# Body \xff\n",
+			want:    Document{Body: "# Body \xff\n"},
+			wantErr: "not valid UTF-8",
+		},
+		{
+			name:    "missing frontmatter delimiters keeps raw input",
+			content: "# Plain markdown\n",
+			want:    Document{Body: "# Plain markdown\n"},
+			wantErr: `must start with a "---" frontmatter block`,
+		},
+		{
+			name:    "unclosed frontmatter keeps raw input",
+			content: "---\nname: tdd\ndescription: d\n# Body\n",
+			want:    Document{Body: "---\nname: tdd\ndescription: d\n# Body\n"},
+			wantErr: `frontmatter is not closed by a "---" line`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := ParseDocument([]byte(tt.content))
+			if tt.wantErr == "" {
+				if err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+			} else {
+				if err == nil {
+					t.Fatalf("no error, want prefix %q", tt.wantErr)
+				}
+				if !strings.HasPrefix(err.Error(), tt.wantErr) {
+					t.Errorf("error %q, want prefix %q", err, tt.wantErr)
+				}
+			}
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("got %+v, want %+v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestReadDocument(t *testing.T) {
+	root := t.TempDir()
+
+	dir := filepath.Join(root, "tdd")
+	writeFile(t, filepath.Join(dir, FileName), "---\nname: tdd\ndescription: A skill.\n---\n\n# Body\n")
+	want := Document{
+		Meta: Metadata{Name: "tdd", Description: "A skill."},
+		Body: "# Body\n",
+	}
+	got, err := ReadDocument(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+
+	// Trailing slash must still match the directory name.
+	if got, err := ReadDocument(dir + "/"); err != nil {
+		t.Errorf("trailing slash: %v", err)
+	} else if !reflect.DeepEqual(got, want) {
+		t.Errorf("trailing slash: got %+v, want %+v", got, want)
+	}
+
+	// Directory name mismatch returns an error and a zero Document.
+	renamed := filepath.Join(root, "other")
+	if err := os.Rename(dir, renamed); err != nil {
+		t.Fatal(err)
+	}
+	got, err = ReadDocument(renamed)
+	if wantErr := `SKILL.md: name "tdd" does not match directory name "other"`; err == nil || err.Error() != wantErr {
+		t.Errorf("error %v, want %q", err, wantErr)
+	}
+	if !reflect.DeepEqual(got, Document{}) {
+		t.Errorf("mismatch doc = %+v, want zero", got)
+	}
+
+	// Invalid frontmatter wraps parse error with SKILL.md prefix.
+	bad := filepath.Join(root, "bad")
+	writeFile(t, filepath.Join(bad, FileName), "---\nname: bad\n---\n# Body\n")
+	got, err = ReadDocument(bad)
+	if wantErr := `SKILL.md: missing required field "description"`; err == nil || err.Error() != wantErr {
+		t.Errorf("invalid error %v, want %q", err, wantErr)
+	}
+	if !reflect.DeepEqual(got, Document{}) {
+		t.Errorf("invalid doc = %+v, want zero", got)
+	}
+
+	// Missing file returns an os.ErrNotExist error.
+	got, err = ReadDocument(filepath.Join(root, "missing"))
+	if !os.IsNotExist(err) {
+		t.Errorf("missing SKILL.md: got %v, want not-exist error", err)
+	}
+	if !reflect.DeepEqual(got, Document{}) {
+		t.Errorf("missing doc = %+v, want zero", got)
+	}
+}

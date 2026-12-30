@@ -232,10 +232,11 @@ func (p *previewer) view(t theme, w, h int) string {
 // frontmatter as text, then the markdown body.
 func renderSkill(md string, width int, t theme) string {
 	var head string
-	if m, err := skill.Parse([]byte(md)); err == nil {
-		head = frontmatterView(m, width, t)
+	doc, err := skill.ParseDocument([]byte(md))
+	if err == nil {
+		head = frontmatterView(doc.Meta, width, t)
 	}
-	return joinBlocks(head, renderMarkdown(skill.StripFrontmatter(md), width, t))
+	return joinBlocks(head, renderMarkdown(doc.Body, width, t))
 }
 
 // frontmatterView shows the description, then the optional fields that are

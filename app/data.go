@@ -50,12 +50,11 @@ func read(svc *core.Service) (*data, error) {
 		if !sk.Valid() {
 			continue
 		}
-		meta, err := skill.Read(sk.Dir)
+		sd, err := skill.ReadDocument(sk.Dir)
 		if err != nil {
 			continue
 		}
-		body, _ := skill.Body(sk.Dir)
-		d.docs[sk.Path] = doc{meta: meta, body: body}
+		d.docs[sk.Path] = doc{meta: sd.Meta, body: sd.Body}
 	}
 	scopes, err := svc.Scopes()
 	if err != nil {

@@ -27,6 +27,13 @@ type Metadata struct {
 	Metadata      map[string]string // "metadata"
 }
 
+// Document is a parsed SKILL.md: its validated frontmatter and its markdown body
+// without the frontmatter block.
+type Document struct {
+	Meta Metadata
+	Body string
+}
+
 // Read parses and validates dir/SKILL.md (docs/library.md). The frontmatter name must
 // equal the directory name.
 func Read(dir string) (Metadata, error) {
@@ -38,6 +45,24 @@ func Read(dir string) (Metadata, error) {
 		return Metadata{}, fmt.Errorf("%s: name %q does not match directory name %q", FileName, m.Name, base)
 	}
 	return m, nil
+}
+
+// ReadDocument parses and validates dir/SKILL.md (docs/library.md), returning
+// both its validated metadata and its stripped markdown body. The frontmatter
+// name must equal the directory name.
+func ReadDocument(dir string) (Document, error) {
+	data, err := os.ReadFile(filepath.Join(dir, FileName))
+	if err != nil {
+		return Document{}, err
+	}
+	doc, err := ParseDocument(data)
+	if err != nil {
+		return Document{}, fmt.Errorf("%s: %w", FileName, err)
+	}
+	if base := filepath.Base(dir); doc.Meta.Name != base {
+		return Document{}, fmt.Errorf("%s: name %q does not match directory name %q", FileName, doc.Meta.Name, base)
+	}
+	return doc, nil
 }
 
 // ReadFile parses and validates a SKILL.md file without checking the name of the
@@ -70,7 +95,12 @@ func StripFrontmatter(markdown string) string {
 	if err != nil {
 		return markdown
 	}
-	// Drop leading blank lines, keeping the indentation of the first content line.
+	return trimLeadingBlankLines(body)
+}
+
+// trimLeadingBlankLines drops leading blank lines from body, keeping the
+// indentation of the first content line.
+func trimLeadingBlankLines(body string) string {
 	for {
 		line, rest, ok := strings.Cut(body, "\n")
 		if strings.TrimSpace(line) != "" {
@@ -105,73 +135,93 @@ func splitFrontmatter(s string) (front, body string, err error) {
 
 // Parse parses and validates the frontmatter of SKILL.md content (docs/library.md).
 func Parse(data []byte) (Metadata, error) {
-	if !utf8.Valid(data) {
-		return Metadata{}, errors.New("not valid UTF-8")
-	}
-	front, _, err := splitFrontmatter(string(data))
+	doc, err := ParseDocument(data)
 	if err != nil {
 		return Metadata{}, err
 	}
-	var doc yaml.Node
-	if err := yaml.Unmarshal([]byte(front), &doc); err != nil {
-		return Metadata{}, fmt.Errorf("invalid frontmatter: %w", err)
+	return doc.Meta, nil
+}
+
+// ParseDocument parses and validates SKILL.md content (docs/library.md),
+// returning both its validated metadata and its stripped markdown body. When
+// frontmatter validation fails, Document.Body still contains the stripped body
+// (or the raw content if no frontmatter block is present) while Document.Meta
+// is zero.
+func ParseDocument(data []byte) (Document, error) {
+	s := string(data)
+	front, body, splitErr := splitFrontmatter(s)
+	var doc Document
+	if splitErr != nil {
+		doc.Body = s
+	} else {
+		doc.Body = trimLeadingBlankLines(body)
 	}
-	if len(doc.Content) == 0 || doc.Content[0].Kind != yaml.MappingNode {
-		return Metadata{}, errors.New("frontmatter must be a YAML mapping")
+	if !utf8.Valid(data) {
+		return doc, errors.New("not valid UTF-8")
+	}
+	if splitErr != nil {
+		return doc, splitErr
+	}
+	var ydoc yaml.Node
+	if err := yaml.Unmarshal([]byte(front), &ydoc); err != nil {
+		return doc, fmt.Errorf("invalid frontmatter: %w", err)
+	}
+	if len(ydoc.Content) == 0 || ydoc.Content[0].Kind != yaml.MappingNode {
+		return doc, errors.New("frontmatter must be a YAML mapping")
 	}
 
 	// Decoding into a yaml.Node does not reject duplicate keys, so check here.
 	fields := map[string]*yaml.Node{}
-	root := doc.Content[0]
+	root := ydoc.Content[0]
 	for i := 0; i+1 < len(root.Content); i += 2 {
 		k := root.Content[i]
 		if k.Kind != yaml.ScalarNode {
 			continue
 		}
 		if _, dup := fields[k.Value]; dup {
-			return Metadata{}, fmt.Errorf("duplicate field %q", k.Value)
+			return doc, fmt.Errorf("duplicate field %q", k.Value)
 		}
 		fields[k.Value] = root.Content[i+1]
 	}
 
 	name, err := field(fields, "name", true)
 	if err != nil {
-		return Metadata{}, err
+		return doc, err
 	}
 	if err := validateName(name); err != nil {
-		return Metadata{}, err
+		return doc, err
 	}
 
 	desc, err := field(fields, "description", true)
 	if err != nil {
-		return Metadata{}, err
+		return doc, err
 	}
 	desc = strings.TrimSpace(desc)
 	if desc == "" {
-		return Metadata{}, errors.New("description must not be empty")
+		return doc, errors.New("description must not be empty")
 	}
 	if n := utf8.RuneCountInString(desc); n > 1024 {
-		return Metadata{}, fmt.Errorf("description must be at most 1024 characters, got %d", n)
+		return doc, fmt.Errorf("description must be at most 1024 characters, got %d", n)
 	}
 
 	m := Metadata{Name: name, Description: desc}
 	if m.License, err = field(fields, "license", false); err != nil {
-		return Metadata{}, err
+		return doc, err
 	}
 	if m.AllowedTools, err = field(fields, "allowed-tools", false); err != nil {
-		return Metadata{}, err
+		return doc, err
 	}
 	if v, ok := fields["compatibility"]; ok {
 		if m.Compatibility, err = stringValue("compatibility", v); err != nil {
-			return Metadata{}, err
+			return doc, err
 		}
 		if n := utf8.RuneCountInString(m.Compatibility); n < 1 || n > 500 {
-			return Metadata{}, fmt.Errorf("compatibility must be 1-500 characters, got %d", n)
+			return doc, fmt.Errorf("compatibility must be 1-500 characters, got %d", n)
 		}
 	}
 	if v, ok := fields["metadata"]; ok {
 		if v.Kind != yaml.MappingNode {
-			return Metadata{}, fmt.Errorf("metadata must be a mapping, got %s", kind(v))
+			return doc, fmt.Errorf("metadata must be a mapping, got %s", kind(v))
 		}
 		// Clients keep their own data here, often nested (metadata.openclaw)
 		// or unquoted (version: 1.0), and agents load such skills. Only flat
@@ -187,7 +237,8 @@ func Parse(data []byte) (Metadata, error) {
 			m.Metadata[k.Value] = val.Value
 		}
 	}
-	return m, nil
+	doc.Meta = m
+	return doc, nil
 }
 
 // field returns the string value of a top-level frontmatter field.
