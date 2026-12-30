@@ -158,8 +158,26 @@ func Parse(data []byte) (Metadata, error) {
 	if m.License, err = field(fields, "license", false); err != nil {
 		return Metadata{}, err
 	}
-	if m.AllowedTools, err = field(fields, "allowed-tools", false); err != nil {
-		return Metadata{}, err
+	if v, ok := fields["allowed-tools"]; ok {
+		switch {
+		case v.Kind == yaml.ScalarNode && v.ShortTag() == "!!str":
+			m.AllowedTools = v.Value
+		case v.Kind == yaml.SequenceNode:
+			tools := make([]string, 0, len(v.Content))
+			for _, item := range v.Content {
+				if item.Kind != yaml.ScalarNode || item.ShortTag() != "!!str" {
+					return Metadata{}, fmt.Errorf("allowed-tools items must be strings, got %s", kind(item))
+				}
+				s := strings.TrimSpace(item.Value)
+				if s == "" {
+					return Metadata{}, errors.New("allowed-tools items must not be empty")
+				}
+				tools = append(tools, s)
+			}
+			m.AllowedTools = strings.Join(tools, ", ")
+		default:
+			return Metadata{}, fmt.Errorf("allowed-tools must be a string or list of strings, got %s", kind(v))
+		}
 	}
 	if v, ok := fields["compatibility"]; ok {
 		if m.Compatibility, err = stringValue("compatibility", v); err != nil {
