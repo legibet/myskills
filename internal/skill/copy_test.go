@@ -1,6 +1,7 @@
 package skill
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -276,5 +277,86 @@ func TestCopyDestination(t *testing.T) {
 			t.Errorf("dst %s: got %v", inside, err)
 		}
 		assertNotExist(t, inside)
+	}
+}
+
+func TestCopyStreaming(t *testing.T) {
+	src := filepath.Join(tempDir(t), "skill")
+	writeSkill(t, src)
+
+	largeExec := make([]byte, 3*copyBufSize+137)
+	for i := range largeExec {
+		largeExec[i] = byte(i*17 + i/251)
+	}
+	largePriv := make([]byte, 2*copyBufSize+9)
+	for i := range largePriv {
+		largePriv[i] = byte(i*29 + 3)
+	}
+
+	execPath := filepath.Join(src, "scripts", "large.bin")
+	if err := os.MkdirAll(filepath.Dir(execPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(execPath, largeExec, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(execPath, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	privPath := filepath.Join(src, "assets", "secret.bin")
+	if err := os.MkdirAll(filepath.Dir(privPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(privPath, largePriv, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(privPath, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	emptyPath := filepath.Join(src, "empty.txt")
+	if err := os.WriteFile(emptyPath, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(emptyPath, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	dst := filepath.Join(tempDir(t), "skill")
+	if err := Copy(src, dst, filepath.Dir(src)); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, check := range []struct {
+		rel  string
+		want []byte
+		mode os.FileMode
+	}{
+		{"scripts/large.bin", largeExec, 0o755},
+		{"assets/secret.bin", largePriv, 0o600},
+		{"empty.txt", nil, 0o600},
+	} {
+		gotPath := filepath.Join(dst, filepath.FromSlash(check.rel))
+		got, err := os.ReadFile(gotPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(got, check.want) {
+			t.Errorf("%s: copied content mismatch (got %d bytes, want %d)", check.rel, len(got), len(check.want))
+		}
+		assertMode(t, gotPath, check.mode)
+	}
+
+	copyHash, err := CopyHash(src, filepath.Dir(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dstHash := mustHash(t, dst)
+	if copyHash != dstHash {
+		t.Errorf("CopyHash = %s, Hash(dst) = %s", copyHash, dstHash)
+	}
+	if srcHash := mustHash(t, src); srcHash != dstHash {
+		t.Errorf("Hash(src) = %s, Hash(dst) = %s", srcHash, dstHash)
 	}
 }

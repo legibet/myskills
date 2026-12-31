@@ -3,6 +3,7 @@ package skill
 import (
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path"
@@ -41,8 +42,9 @@ func Copy(src, dst, boundary string) error {
 	if err := os.Mkdir(dst, 0o755); err != nil {
 		return err
 	}
+	buf := make([]byte, copyBufSize)
 	for _, e := range c.entries {
-		if err := write(e, filepath.Join(dst, filepath.FromSlash(e.rel))); err != nil {
+		if err := write(e, filepath.Join(dst, filepath.FromSlash(e.rel)), buf); err != nil {
 			_ = os.RemoveAll(dst)
 			return err
 		}
@@ -65,18 +67,28 @@ func CopyHash(src, boundary string) (string, error) {
 }
 
 // write creates the entry e at to.
-func write(e entry, to string) error {
+func write(e entry, to string, buf []byte) error {
 	switch {
 	case e.mode.IsDir():
 		return os.Mkdir(to, 0o755)
 	case e.mode&fs.ModeSymlink != 0:
 		return os.Symlink(e.link, to)
 	}
-	data, err := os.ReadFile(e.path)
+	src, err := os.Open(e.path)
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(to, data, e.mode.Perm())
+	defer func() { _ = src.Close() }()
+
+	dst, err := os.OpenFile(to, os.O_WRONLY|os.O_CREATE|os.O_EXCL, e.mode.Perm())
+	if err != nil {
+		return err
+	}
+	if _, err := io.CopyBuffer(dst, src, buf); err != nil {
+		_ = dst.Close()
+		return err
+	}
+	return dst.Close()
 }
 
 type copier struct {

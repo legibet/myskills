@@ -1,6 +1,10 @@
 package skill
 
 import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
 	"net"
 	"os"
 	"path/filepath"
@@ -203,5 +207,71 @@ func TestHashErrors(t *testing.T) {
 	defer func() { _ = l.Close() }()
 	if _, err := Hash(dir); err == nil || err.Error() != "s: unsupported file type" {
 		t.Errorf("socket: got %v", err)
+	}
+}
+
+func TestHashStreaming(t *testing.T) {
+	dir := t.TempDir()
+	large := make([]byte, 3*copyBufSize+123)
+	for i := range large {
+		large[i] = byte(i*31 + i/256)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "empty"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "large.bin"), large, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Independently construct the v1 hash stream for sorted entries "empty" and "large.bin".
+	wantHash := sha256.New()
+	writeRawField := func(b []byte) {
+		var n [8]byte
+		binary.BigEndian.PutUint64(n[:], uint64(len(b)))
+		wantHash.Write(n[:])
+		wantHash.Write(b)
+	}
+	for _, f := range []struct {
+		rel  string
+		data []byte
+	}{
+		{"empty", nil},
+		{"large.bin", large},
+	} {
+		wantHash.Write([]byte{'F'})
+		writeRawField([]byte(f.rel))
+		wantHash.Write([]byte{0})
+		writeRawField(f.data)
+	}
+	want := "v1:" + hex.EncodeToString(wantHash.Sum(nil))
+
+	if got := mustHash(t, dir); got != want {
+		t.Errorf("got %s, want %s", got, want)
+	}
+}
+
+func TestHashSizeMismatch(t *testing.T) {
+	buf := make([]byte, copyBufSize)
+	large := bytes.Repeat([]byte("a"), copyBufSize+100)
+
+	tests := []struct {
+		name    string
+		data    []byte
+		size    int64
+		wantErr string
+	}{
+		{"truncated", []byte("short"), 10, "size changed while hashing"},
+		{"grown", []byte("longer than expected"), 6, "size changed while hashing"},
+		{"grown past buffer", large, copyBufSize, "size changed while hashing"},
+		{"negative size", nil, -1, "negative file size"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var lenBuf [8]byte
+			err := writeStream(sha256.New(), &lenBuf, buf, "f", bytes.NewReader(tt.data), tt.size)
+			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+				t.Errorf("got %v, want error containing %q", err, tt.wantErr)
+			}
+		})
 	}
 }
