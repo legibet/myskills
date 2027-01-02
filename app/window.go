@@ -126,15 +126,11 @@ func (a *app) sidebar() {
 	a.sidebarFooter()
 }
 
-var (
-	footerMenuStyle = s.Of(inLine, s.Width(s.Fill), s.Gap(8), s.Padding(6, 8), s.Radius(6),
-		small, rowHover, s.Pressed(s.Background(s.Palette.SurfacePressed)))
-	updateBannerStyle = s.Of(inLine, s.Width(s.Fill), s.Gap(8), s.Padding(6, 8), s.Radius(6),
-		smallSize, s.FontWeight(500), s.TextColor(s.Palette.Accent),
-		s.Background(s.Palette.Accent.Alpha(0.12)),
-		s.Hover(s.Background(s.Palette.Accent.Alpha(0.18))),
-		s.Pressed(s.Background(s.Palette.Accent.Alpha(0.24))))
-)
+var updateBannerStyle = s.Of(inLine, s.Width(s.Fill), s.Gap(8), s.Padding(6, 8), s.Radius(6),
+	smallSize, s.FontWeight(500), s.TextColor(s.Palette.Accent),
+	s.Background(s.Palette.Accent.Alpha(0.12)),
+	s.Hover(s.Background(s.Palette.Accent.Alpha(0.18))),
+	s.Pressed(s.Background(s.Palette.Accent.Alpha(0.24))))
 
 // sidebarFooter holds the update prompt (on every platform, only while an
 // update is available or waiting for a relaunch) and, where there is no
@@ -171,13 +167,10 @@ func (a *app) sidebarFooter() {
 	}
 	ui.Column().Style(s.Padding(4, 10, 10, 10), s.Gap(4), s.NoShrink(true)).Children(func() {
 		ui.Show(hasUpdate, updateBanner)
-		ui.ButtonBase().Style(footerMenuStyle).
-			Label("App menu").Tooltip("Menu").
-			Menu(a.appMenu).
-			Children(func() {
-				ui.Text(ver).Style(grow, oneLine, s.FontFeatures("tnum"))
-				glyph(iconMore, 15)
-			})
+		ui.Row().Style(inLine, s.Padding(0, 0, 0, 8), s.Gap(8)).Children(func() {
+			ui.Text(ver).Style(grow, small, oneLine, s.FontFeatures("tnum"))
+			toolButton(iconMore, "App menu").Menu(a.appMenu)
+		})
 	})
 }
 
@@ -269,7 +262,7 @@ const repoURL = "https://github.com/legibet/myskills"
 func (a *app) aboutView() {
 	ui.Dialog(a.about, func(panel ui.Element) {
 		closeDialog := func() { a.about.Set(false) }
-		panel.Label("About MySkills").Style(s.Width(320), s.Align(s.Center), s.Gap(12), s.Padding(24, 24, 20, 24))
+		panel.Label("About MySkills").Style(s.Width(320), s.Align(s.Center), s.Gap(12), s.Padding(20, 24, 22, 24))
 		ui.Image(appBitmap).Fit(ui.Contain).Style(s.Size(64), s.NoShrink(true))
 		ui.Column().Style(s.Align(s.Center), s.Gap(2)).Children(func() {
 			ui.Text("MySkills").Style(headingSize, s.FontWeight(s.Bold))
