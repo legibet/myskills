@@ -2,7 +2,6 @@
 package main
 
 import (
-	_ "embed"
 	"fmt"
 	"os"
 	"runtime"
@@ -14,9 +13,6 @@ import (
 	"github.com/legibet/myskills/internal/core"
 )
 
-//go:embed icon/icon.png
-var appIcon []byte
-
 func main() {
 	svc, err := core.Open()
 	if err != nil {
@@ -25,6 +21,10 @@ func main() {
 	}
 	// The updates of the app itself; those of the skills are core's.
 	mygo.Use(updater.New(updater.Options{Language: "en", Icon: appIcon}))
+	version := "Development build"
+	if v := mygo.App.Version(); v != "" {
+		version = "Version " + v
+	}
 	var win *mygo.Window
 	a := newApp(svc, desktop{
 		chooseFolder: func(title string) string {
@@ -34,8 +34,12 @@ func main() {
 			}
 			return paths[0]
 		},
-		reveal: mygo.Shell.ShowItemInFolder,
-		open:   func(path string) { _ = mygo.Shell.OpenPath(path) },
+		reveal:          mygo.Shell.ShowItemInFolder,
+		open:            func(path string) { _ = mygo.Shell.OpenPath(path) },
+		checkForUpdates: updater.CheckForUpdates,
+		quit:            mygo.App.Quit,
+		version:         version,
+		menuBar:         runtime.GOOS == "darwin",
 	})
 	mygo.App.WhenReady(func() {
 		mygo.App.SetMenu(menu())
@@ -58,6 +62,22 @@ func main() {
 		}
 		win = mygo.NewWindow(opts)
 		mygo.App.OnDidBecomeActive(func() { win.Update(func() { a.reload() }) })
+		installed := false // an update, which runs once the app restarts
+		showUpdate := func() {
+			text, v := "", updater.AvailableVersion()
+			switch {
+			case installed:
+				text = "Restart to Update"
+			case v != "":
+				text = "Update to " + v
+			}
+			win.Update(func() { a.appUpdate.Set(text) })
+		}
+		updater.OnChange(showUpdate)
+		updater.OnInstalled(func() {
+			installed = true
+			showUpdate()
+		})
 	})
 	err = mygo.App.Run()
 	a.close()

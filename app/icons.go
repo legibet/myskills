@@ -2,6 +2,7 @@ package main
 
 import (
 	"embed"
+	"sync"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -10,6 +11,19 @@ import (
 //
 //go:embed icons/*.svg
 var iconFiles embed.FS
+
+//go:embed icon/icon.png
+var appIcon []byte
+
+// appImage is the app's icon at the sizes the window shows it, decoded when
+// it first does.
+var appImage = sync.OnceValue(func() *ui.Bitmap {
+	b, err := ui.DecodeBitmapScaled(appIcon, 128)
+	if err != nil {
+		panic(err)
+	}
+	return b
+})
 
 func icon(name string) *ui.SVG {
 	data, err := iconFiles.ReadFile("icons/" + name + ".svg")
@@ -34,4 +48,6 @@ var (
 	iconFolder   = icon("folder")
 	iconReveal   = icon("folder-open")
 	iconChevrons = icon("chevrons-up-down")
+	iconMore     = icon("ellipsis")
+	iconUpdate   = icon("circle-arrow-up")
 )

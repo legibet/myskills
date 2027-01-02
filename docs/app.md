@@ -14,7 +14,8 @@
 
 ## Window
 
-- One window: a sidebar with Skills, Projects, Find and Agents beside the page; `⌘1`–`⌘4` choose a page and `⌘F` focuses its search field and selects its query, so typing replaces it. A page opens as the pointer goes down on it, and opening it gives the keyboard to its list, or to Find's field. On macOS the title bar is hidden and the window controls sit over the sidebar, which shows the sidebar material.
+- One window: a sidebar with Skills, Projects, Find and Agents beside the page; `⌘1`–`⌘4` choose a page and `⌘F` focuses its search field and selects its query, so typing replaces it. A page opens as the pointer goes down on it, and opening it gives the keyboard to its list, or to Find's field. The title bar is hidden. The top of the sidebar stays clear for window controls on the left, as on macOS, and shows the app's icon and name where none sit there (Windows, most Linux desktops, full screen). On macOS the sidebar shows the sidebar material.
+- The foot of the sidebar offers an update of the app that is available, or installed and waiting for a restart. Off macOS, where hiding the title bar hides the menu bar too, it also has the version and a menu: `Check for Updates…`, `About MySkills` and `Quit`.
 - The Projects badge counts the places that need attention (outdated or modified copies, broken links).
 - A page is a list beside a detail, with a divider that drags; Agents is one column. The list's bar, as tall as the title bar, names the page with a count line and holds the page's actions. The detail's bar holds the actions on what it shows: icon buttons with tooltips, then the primary action. Groups of rows are cards with hairline separators, and menus are native.
 - The page chosen in the sidebar and the row chosen in a list are the same gray, with or without the keyboard, and what the pointer is over is a lighter one. Focus shows only when Tab moves it: a ring on the list, the accent on the sidebar's page. In an inactive window every accent fades to gray, as in native apps.
@@ -66,4 +67,4 @@ Every agent with its project and global directories. A switch makes an agent a d
 - A change shows in place. Errors open an alert naming what failed. Warnings (such as a failure to update the git exclude) show in a toast.
 - A skill or a place takes one change at a time, and the change holds until the read after it completes, so no control ever shows the state from before the change; a switch or check box shows what it was set to meanwhile. Work running past 300 ms disables those controls with a spinner; sooner, the spinner would only flicker.
 - Quitting cancels network work and waits for the changes in flight.
-- The app's own updates are mygo's updater plugin, with a window of its own (`release.md`); `Check for Updates…` is in the app menu on macOS and in Help elsewhere.
+- The app's own updates are mygo's updater plugin, with a window of its own (`release.md`); `Check for Updates…` is in the app menu on macOS, and in the sidebar's menu and Help elsewhere.

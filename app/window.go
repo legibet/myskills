@@ -54,6 +54,7 @@ func (a *app) view() {
 		})
 	})
 	a.alertView()
+	a.aboutView()
 	a.skills.list.Focus()
 	a.reload()
 }
@@ -85,14 +86,21 @@ func (a *app) focusSearch() {
 	}
 }
 
-// sidebar is the pages under the window controls. Projects counts the
-// places that need attention.
+// sidebar is the pages under the window controls, or under the app's name
+// where no controls sit on the left. Projects counts the places that need
+// attention.
 //
 // A page opens as the pointer goes down, and the press leaves the keyboard to
 // the page: a sidebar with the keyboard shows its choice in the accent, which
 // would flash on the page being left until the release.
 func (a *app) sidebar() {
-	ui.Box().Style(s.Height(barHeight), s.NoShrink(true)).DragWindow()
+	titleBar := a.c.TitleBar()
+	ui.Row().Style(s.Height(barHeight), s.NoShrink(true), s.Align(s.Center), s.Gap(6), s.Padding(0, 16)).DragWindow().Children(func() {
+		ui.Show(func() bool { return titleBar.Get().Left == 0 }, func() {
+			ui.Image(appImage()).Style(s.Size(22), s.NoShrink(true))
+			ui.Text("MySkills").Style(s.FontWeight(s.Bold), oneLine)
+		})
+	})
 	ui.Sidebar(a.page, func() {
 		item := func(id string, icon *ui.SVG, label string) {
 			it := ui.SidebarItem(id, icon, label).OnClick(func() { a.open(id) }).OnPointer(func(ev ui.PointerEvent) {
@@ -116,6 +124,45 @@ func (a *app) sidebar() {
 		item(pageAgents, iconAgents, "Agents")
 	}).Label("Pages").KeepFocus().FocusRing(false).Style(s.Background(s.Transparent), s.Padding(0, 10))
 	ui.Box().Style(s.Grow(1)).DragWindow()
+	a.sidebarFooter()
+}
+
+// sidebarFooter offers the update of the app while there is one. Without a
+// menu bar it also shows the version and the menu of the app's commands.
+func (a *app) sidebarFooter() {
+	ui.Column().Style(s.Padding(4, 10, 10, 10), s.Gap(4), s.NoShrink(true)).Children(func() {
+		ui.Show(func() bool { return a.appUpdate.Get() != "" }, func() {
+			ui.ButtonBase().Style(updateStyle).Label(a.appUpdate).OnClick(a.desk.checkForUpdates).Children(func() {
+				glyph(iconUpdate, 15)
+				ui.Text(a.appUpdate).Style(grow, oneLine)
+			})
+		})
+		if a.desk.menuBar {
+			return
+		}
+		ui.Row().Style(inLine, s.Padding(0, 0, 0, 8), s.Gap(8)).Children(func() {
+			ui.Text(a.desk.version).Style(small, grow, oneLine)
+			toolButton(iconMore, "App Menu").Menu(func(m *ui.Menu) {
+				m.Item("Check for Updates…").OnClick(a.desk.checkForUpdates)
+				m.Item("About MySkills").OnClick(func() { a.about.Set(true) })
+				m.Separator()
+				m.Item("Quit").OnClick(a.desk.quit)
+			})
+		})
+	})
+}
+
+func (a *app) aboutView() {
+	ui.Dialog(a.about, func(panel ui.Element) {
+		panel.Label("About MySkills").Style(s.Width(320), s.Align(s.Center), s.Gap(12))
+		ui.Image(appImage()).Style(s.Size(64), s.NoShrink(true))
+		ui.Column().Style(s.Align(s.Center), s.Gap(2)).Children(func() {
+			ui.Text("MySkills").Style(headingSize, s.FontWeight(s.Bold))
+			ui.Text(a.desk.version).Style(small)
+		})
+		ui.Row().Style(small).Children(func() { webLink("github.com/legibet/myskills", "https://github.com/legibet/myskills") })
+		primary("Close").Style(s.Margin(6, 0, 0, 0)).OnClick(func() { a.about.Set(false) }).Focus()
+	})
 }
 
 // attention counts the places that need it.

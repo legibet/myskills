@@ -28,6 +28,9 @@ type harness struct {
 	folder   string // what choosing a folder returns
 	revealed []string
 	opened   []string
+	checks   int // for updates of the app
+	quits    int
+	menuBar  bool
 }
 
 func newHarness(t *testing.T) *harness {
@@ -61,9 +64,13 @@ func newHarness(t *testing.T) *harness {
 func (h *harness) start() *harness {
 	h.t.Helper()
 	desk := desktop{
-		chooseFolder: func(string) string { return h.folder },
-		reveal:       func(path string) { h.revealed = append(h.revealed, path) },
-		open:         func(path string) { h.opened = append(h.opened, path) },
+		chooseFolder:    func(string) string { return h.folder },
+		reveal:          func(path string) { h.revealed = append(h.revealed, path) },
+		open:            func(path string) { h.opened = append(h.opened, path) },
+		checkForUpdates: func() { h.checks++ },
+		quit:            func() { h.quits++ },
+		version:         "Version 1.2.3",
+		menuBar:         h.menuBar,
 	}
 	h.a = newApp(h.svc, desk)
 	h.tt = ui.NewTester(h.a.view, 1200, 800)
