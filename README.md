@@ -29,7 +29,7 @@ curl -fsSL https://github.com/legibet/myskills/releases/latest/download/install.
 irm https://github.com/legibet/myskills/releases/latest/download/install.ps1 | iex
 ```
 
-This installs the latest version for your user, without root or administrator rights. The app then checks for updates once a day and installs them when you agree. On Linux it needs GTK 4.14 or later, as in Ubuntu 24.04 and Debian 13.
+This installs the latest version for your user, without root or administrator rights. The app then checks for updates once a day and installs them when you agree. On Linux it needs GTK 4.6 or later, as in Ubuntu 22.04 and Debian 12.
 
 <details>
 <summary>Install by hand</summary>
