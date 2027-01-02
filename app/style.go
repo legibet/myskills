@@ -116,6 +116,11 @@ var (
 	popUpStyle = s.Of(inLine, s.Gap(5), s.Padding(4, 6, 4, 8), s.Radius(6), smallSize,
 		s.Hover(s.Background(s.Palette.SurfaceHover)), s.Pressed(s.Background(s.Palette.SurfacePressed)))
 
+	// updateStyle is the offer of an update of the app in the sidebar.
+	updateStyle = s.Of(inLine, s.Gap(8), s.Padding(6, 8), s.Radius(6), smallSize, s.FontWeight(500),
+		s.TextColor(s.Palette.Accent), s.Background(s.Palette.Accent.Alpha(0.12)),
+		s.Hover(s.Background(s.Palette.Accent.Alpha(0.18))), s.Pressed(s.Background(s.Palette.Accent.Alpha(0.24))))
+
 	tagStyle = s.Of(s.Padding(1, 6), s.Radius(4), captionSize, strong, s.SingleLine(true), s.NoShrink(true))
 )
 

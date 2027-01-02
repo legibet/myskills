@@ -26,13 +26,12 @@ type harness struct {
 	a    *app
 	tt   *ui.Tester
 
-	folder       string // what choosing a folder returns
-	revealed     []string
-	opened       []string
-	updateChecks int
-	quits        int
-	version      string
-	hasAppMenu   bool
+	folder   string // what choosing a folder returns
+	revealed []string
+	opened   []string
+	checks   int // for updates of the app
+	quits    int
+	menuBar  bool
 }
 
 func newHarness(t *testing.T) *harness {
@@ -69,10 +68,10 @@ func (h *harness) start() *harness {
 		chooseFolder:    func(string) string { return h.folder },
 		reveal:          func(path string) { h.revealed = append(h.revealed, path) },
 		open:            func(path string) { h.opened = append(h.opened, path) },
-		checkForUpdates: func() { h.updateChecks++ },
+		checkForUpdates: func() { h.checks++ },
 		quit:            func() { h.quits++ },
-		version:         h.version,
-		hasAppMenu:      h.hasAppMenu,
+		version:         "Version 1.2.3",
+		menuBar:         h.menuBar,
 	}
 	h.a = newApp(h.svc, desk)
 	h.tt = ui.NewTester(h.a.view, 1200, 800)

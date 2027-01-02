@@ -21,6 +21,10 @@ func main() {
 	}
 	// The updates of the app itself; those of the skills are core's.
 	mygo.Use(updater.New(updater.Options{Language: "en", Icon: appIcon}))
+	version := "Development build"
+	if v := mygo.App.Version(); v != "" {
+		version = "Version " + v
+	}
 	var win *mygo.Window
 	a := newApp(svc, desktop{
 		chooseFolder: func(title string) string {
@@ -34,11 +38,11 @@ func main() {
 		open:            func(path string) { _ = mygo.Shell.OpenPath(path) },
 		checkForUpdates: updater.CheckForUpdates,
 		quit:            mygo.App.Quit,
-		version:         mygo.App.Version(),
-		hasAppMenu:      runtime.GOOS == "darwin",
+		version:         version,
+		menuBar:         runtime.GOOS == "darwin",
 	})
 	mygo.App.WhenReady(func() {
-		mygo.App.SetMenu(menu(func() { win.Update(func() { a.about.Set(true) }) }))
+		mygo.App.SetMenu(menu())
 		opts := mygo.WindowOptions{
 			Title:           "MySkills",
 			Width:           1120,
@@ -57,17 +61,23 @@ func main() {
 			opts.TrafficLightPosition = &mygo.Point{X: 19, Y: 19}
 		}
 		win = mygo.NewWindow(opts)
-		offChange := updater.OnChange(func() {
-			win.Update(func() { a.updateAvailable.Set(updater.AvailableVersion()) })
-		})
-		offInstalled := updater.OnInstalled(func() {
-			win.Update(func() { a.updateReady.Set(true) })
-		})
-		win.OnClosed(func() {
-			offChange()
-			offInstalled()
-		})
 		mygo.App.OnDidBecomeActive(func() { win.Update(func() { a.reload() }) })
+		installed := false // an update, which runs once the app restarts
+		showUpdate := func() {
+			text, v := "", updater.AvailableVersion()
+			switch {
+			case installed:
+				text = "Restart to Update"
+			case v != "":
+				text = "Update to " + v
+			}
+			win.Update(func() { a.appUpdate.Set(text) })
+		}
+		updater.OnChange(showUpdate)
+		updater.OnInstalled(func() {
+			installed = true
+			showUpdate()
+		})
 	})
 	err = mygo.App.Run()
 	a.close()
@@ -77,10 +87,9 @@ func main() {
 	}
 }
 
-// menu is the menu bar. Windows and Linux have no app menu, so Help holds
-// Check for Updates and About there (revealed by Alt/F10 alongside the
-// sidebar footer menu).
-func menu(onAbout func()) *mygo.Menu {
+// menu is the menu bar. Windows and Linux have no app menu, so Help has the
+// check for updates there.
+func menu() *mygo.Menu {
 	items := []*mygo.MenuItem{
 		{Role: mygo.RoleAppMenu, Submenu: []*mygo.MenuItem{
 			{Role: mygo.RoleAbout},
@@ -99,11 +108,7 @@ func menu(onAbout func()) *mygo.Menu {
 		{Role: mygo.RoleWindowMenu},
 	}
 	if runtime.GOOS != "darwin" {
-		items = append(items, &mygo.MenuItem{Label: "Help", Submenu: []*mygo.MenuItem{
-			updater.MenuItem(),
-			mygo.Separator(),
-			{Label: "About MySkills", Click: func(*mygo.MenuItem, *mygo.Window) { onAbout() }},
-		}})
+		items = append(items, &mygo.MenuItem{Label: "Help", Submenu: []*mygo.MenuItem{updater.MenuItem()}})
 	}
 	return mygo.NewMenu(items)
 }
