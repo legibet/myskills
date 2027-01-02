@@ -331,19 +331,15 @@ func (a *app) enabledIn(path string) {
 		}
 		return rows
 	})
-	hasOtherProjects := func() bool {
-		return slices.ContainsFunc(a.data.Get().places, func(p place) bool {
-			_, ok := p.enablement(path)
-			return !ok && !p.scope.IsGlobal()
-		})
-	}
 	a.placementCard(rows.Get, placeLead, func() {
 		ui.Row().Style(rowStyle, s.MinHeight(42)).Children(func() {
-			// Skip the menu when Choose Folder… would be its only item.
-			ui.Show(hasOtherProjects, func() {
-				action(iconAdd, "Enable in Project…").Disabled(a.showsWork(path)).Menu(func(m *ui.Menu) { a.projectsMenu(m, path) })
+			add := func() ui.Element {
+				return action(iconAdd, "Enable in Project…").Disabled(a.showsWork(path))
+			}
+			ui.Show(func() bool { return len(a.data.Get().projectsWithout(path)) > 0 }, func() {
+				add().Menu(func(m *ui.Menu) { a.projectsMenu(m, path) })
 			}, func() {
-				action(iconAdd, "Enable in Project…").Disabled(a.showsWork(path)).OnClick(func() { a.chooseProject(path) })
+				add().OnClick(func() { a.enableInFolder(path) })
 			})
 		})
 	})
@@ -357,20 +353,17 @@ func (a *app) projectsMenu(m *ui.Menu, path string) {
 	if !ok {
 		return
 	}
-	for _, p := range d.places {
-		if _, ok := p.enablement(path); ok || p.scope.IsGlobal() {
-			continue
-		}
-		m.Item(core.Tilde(p.scope.Root)).OnClick(func() {
-			a.enable(p.scope, sk, core.EnableOptions{Mode: core.Link})
+	for _, sc := range d.projectsWithout(path) {
+		m.Item(core.Tilde(sc.Root)).OnClick(func() {
+			a.enable(sc, sk, core.EnableOptions{Mode: core.Link})
 		})
 	}
 	m.Separator()
-	m.Item("Choose Folder…").OnClick(func() { a.chooseProject(path) })
+	m.Item("Choose Folder…").OnClick(func() { a.enableInFolder(path) })
 }
 
-// chooseProject asks for a folder and enables path in it.
-func (a *app) chooseProject(path string) {
+// enableInFolder enables a skill in the project of a folder chosen.
+func (a *app) enableInFolder(path string) {
 	sk, ok := a.data.Peek().skill(path)
 	if !ok {
 		return

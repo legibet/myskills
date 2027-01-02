@@ -141,6 +141,17 @@ func (d *data) uses(path string) []use {
 	return out
 }
 
+// projectsWithout returns the known projects that don't have a library skill.
+func (d *data) projectsWithout(path string) []core.Scope {
+	var out []core.Scope
+	for _, p := range d.places {
+		if _, ok := p.enablement(path); !ok && !p.scope.IsGlobal() {
+			out = append(out, p.scope)
+		}
+	}
+	return out
+}
+
 // outdated reports whether a library skill has an outdated copy in a place.
 func (d *data) outdated(path string) bool {
 	return slices.ContainsFunc(d.uses(path), func(u use) bool { return u.Outdated() })
