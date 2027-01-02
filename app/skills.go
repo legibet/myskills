@@ -331,9 +331,20 @@ func (a *app) enabledIn(path string) {
 		}
 		return rows
 	})
+	hasOtherProjects := func() bool {
+		return slices.ContainsFunc(a.data.Get().places, func(p place) bool {
+			_, ok := p.enablement(path)
+			return !ok && !p.scope.IsGlobal()
+		})
+	}
 	a.placementCard(rows.Get, placeLead, func() {
 		ui.Row().Style(rowStyle, s.MinHeight(42)).Children(func() {
-			action(iconAdd, "Enable in Project…").Disabled(a.showsWork(path)).Menu(func(m *ui.Menu) { a.projectsMenu(m, path) })
+			// Skip the menu when Choose Folder… would be its only item.
+			ui.Show(hasOtherProjects, func() {
+				action(iconAdd, "Enable in Project…").Disabled(a.showsWork(path)).Menu(func(m *ui.Menu) { a.projectsMenu(m, path) })
+			}, func() {
+				action(iconAdd, "Enable in Project…").Disabled(a.showsWork(path)).OnClick(func() { a.chooseProject(path) })
+			})
 		})
 	})
 }
@@ -346,28 +357,31 @@ func (a *app) projectsMenu(m *ui.Menu, path string) {
 	if !ok {
 		return
 	}
-	known := false
 	for _, p := range d.places {
 		if _, ok := p.enablement(path); ok || p.scope.IsGlobal() {
 			continue
 		}
-		known = true
 		m.Item(core.Tilde(p.scope.Root)).OnClick(func() {
 			a.enable(p.scope, sk, core.EnableOptions{Mode: core.Link})
 		})
 	}
-	if known {
-		m.Separator()
+	m.Separator()
+	m.Item("Choose Folder…").OnClick(func() { a.chooseProject(path) })
+}
+
+// chooseProject asks for a folder and enables path in it.
+func (a *app) chooseProject(path string) {
+	sk, ok := a.data.Peek().skill(path)
+	if !ok {
+		return
 	}
-	m.Item("Choose Folder…").OnClick(func() {
-		a.chooseFolder("Choose a project folder", func(dir string) {
-			sc, err := a.svc.ProjectScope(dir) // docs/enabling.md
-			if err != nil {
-				a.fail("Can't enable skills in "+core.Tilde(dir), err)
-				return
-			}
-			a.enable(sc, sk, core.EnableOptions{})
-		})
+	a.chooseFolder("Choose a project folder", func(dir string) {
+		sc, err := a.svc.ProjectScope(dir) // docs/enabling.md
+		if err != nil {
+			a.fail("Can't enable skills in "+core.Tilde(dir), err)
+			return
+		}
+		a.enable(sc, sk, core.EnableOptions{})
 	})
 }
 
