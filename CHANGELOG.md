@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.0
 
 - Desktop app: update all skills in one click; skills with local edits are skipped and any failures are reported together.
 - Desktop app, TUI and CLI: show when each skill was added or last updated.
