@@ -20,7 +20,7 @@ func (e *env) check(skills ...string) *Updates {
 	for _, ref := range skills {
 		sks = append(sks, e.skill(ref))
 	}
-	u, err := e.svc.CheckUpdates(context.Background(), sks, nil)
+	u, err := e.svc.CheckUpdates(e.t.Context(), sks, nil)
 	if err != nil {
 		e.t.Fatal(err)
 	}
@@ -43,7 +43,7 @@ func TestCheckUpdatesNoUpstreamChange(t *testing.T) {
 	commit := e.lock().Skills["alpha"].Commit
 
 	var calls [][2]int
-	u, err := e.svc.CheckUpdates(context.Background(), []Skill{e.skill("alpha"), e.skill("beta")}, func(done, total int) {
+	u, err := e.svc.CheckUpdates(t.Context(), []Skill{e.skill("alpha"), e.skill("beta")}, func(done, total int) {
 		calls = append(calls, [2]int{done, total})
 	})
 	if err != nil {
@@ -291,7 +291,7 @@ func TestUpdateSkill(t *testing.T) {
 	e.add(url)
 	lib := e.libDir("alpha")
 	update := func(force bool) (UpdateState, error) {
-		return e.svc.UpdateSkill(context.Background(), e.skill("alpha"), force)
+		return e.svc.UpdateSkill(t.Context(), e.skill("alpha"), force)
 	}
 
 	if state, err := update(false); state != UpToDate || err != nil {
@@ -459,7 +459,7 @@ func TestCheckUpdatesCanceled(t *testing.T) {
 	e := newEnv(t)
 	_, url := e.repo("src", map[string]string{"alpha": "alpha"})
 	e.add(url)
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	u, err := e.svc.CheckUpdates(ctx, []Skill{e.skill("alpha")}, nil)
 	if !errors.Is(err, context.Canceled) || u != nil {

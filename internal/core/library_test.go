@@ -1,7 +1,6 @@
 package core
 
 import (
-	"context"
 	"maps"
 	"os"
 	"path/filepath"
@@ -43,7 +42,7 @@ func TestInstallFromRepoWithSeveralSkills(t *testing.T) {
 		t.Errorf("invalid candidate = %+v, want Name broken with an Issue", broken)
 	}
 
-	res := e.svc.Install(context.Background(), f, f.Candidates)
+	res := e.svc.Install(t.Context(), f, f.Candidates)
 	for _, r := range res {
 		switch r.Candidate.Name {
 		case "broken":
@@ -111,7 +110,7 @@ func TestFetchSkillFilter(t *testing.T) {
 			t.Fatal(err)
 		}
 		spec.Skills = skills
-		return e.svc.Fetch(context.Background(), spec)
+		return e.svc.Fetch(t.Context(), spec)
 	}
 
 	_, err := fetch("review")
@@ -129,7 +128,7 @@ func TestFetchSkillFilter(t *testing.T) {
 	if len(f.Candidates) != 1 || f.Candidates[0].Name != "tdd" || f.Candidates[0].RelPath != "skills/tdd-dir" {
 		t.Fatalf("candidates = %+v", f.Candidates)
 	}
-	res := e.svc.Install(context.Background(), f, f.Candidates)
+	res := e.svc.Install(t.Context(), f, f.Candidates)
 	if res[0].Err != nil || res[0].Path != "tdd" {
 		t.Fatalf("install = %+v", res[0])
 	}
@@ -203,7 +202,7 @@ func TestFetchPrefersPlace(t *testing.T) {
 		t.Fatal(err)
 	}
 	spec.Skills = []string{"d"}
-	_, err = e.svc.Fetch(context.Background(), spec)
+	_, err = e.svc.Fetch(t.Context(), spec)
 	wantErr(t, err, ErrAmbiguous, ".claude/skills/d, .cursor/skills/d")
 	if strings.Contains(err.Error(), "plugin") {
 		t.Errorf("error %q lists a less preferred match", err)
@@ -234,7 +233,7 @@ func TestFetchInvalidRootSkill(t *testing.T) {
 	if len(f.Candidates) != 1 || f.Candidates[0].Name != "tool" || f.Candidates[0].Issue == "" {
 		t.Fatalf("candidates = %+v", f.Candidates)
 	}
-	res := e.svc.Install(context.Background(), f, f.Candidates)
+	res := e.svc.Install(t.Context(), f, f.Candidates)
 	if err := res[0].Err; err == nil || !strings.Contains(err.Error(), `missing required field "description"`) {
 		t.Fatalf("install err = %v", err)
 	}
@@ -251,7 +250,7 @@ func TestFetchSubdir(t *testing.T) {
 
 	spec, _ := source.Parse(url)
 	spec.Subdir = "two"
-	f, err := e.svc.Fetch(context.Background(), spec)
+	f, err := e.svc.Fetch(t.Context(), spec)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -261,13 +260,13 @@ func TestFetchSubdir(t *testing.T) {
 	}
 
 	spec.Subdir = "missing"
-	_, err = e.svc.Fetch(context.Background(), spec)
+	_, err = e.svc.Fetch(t.Context(), spec)
 	wantErr(t, err, ErrNotFound, `has no folder "missing"`)
 
 	writeFile(t, filepath.Join(e.path("src"), "docs", "guide.md"), "guide")
 	commitAll(t, e.path("src"), "docs")
 	spec.Subdir = "docs"
-	_, err = e.svc.Fetch(context.Background(), spec)
+	_, err = e.svc.Fetch(t.Context(), spec)
 	wantErr(t, err, ErrNotFound, "no skills found")
 }
 
@@ -309,7 +308,7 @@ func TestGitSourceChecksOutWhatItReads(t *testing.T) {
 	}
 
 	picks := []Candidate{f.Candidates[0], f.Candidates[2]}
-	for _, r := range e.svc.Install(context.Background(), f, picks) {
+	for _, r := range e.svc.Install(t.Context(), f, picks) {
 		if r.Err != nil {
 			t.Fatalf("install %s: %v", r.Candidate.Name, r.Err)
 		}
@@ -335,7 +334,7 @@ func TestGitSourceChecksOutWhatItReads(t *testing.T) {
 	// A folder named through a symlink.
 	spec, _ := source.Parse(url)
 	spec.Subdir = ".claude/skills"
-	g, err := e.svc.Fetch(context.Background(), spec)
+	g, err := e.svc.Fetch(t.Context(), spec)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -374,13 +373,13 @@ func TestInstallRetriesAFailedDownload(t *testing.T) {
 	if err := os.Rename(dir, dir+"-gone"); err != nil {
 		t.Fatal(err)
 	}
-	if res := e.svc.Install(context.Background(), f, f.Candidates); res[0].Err == nil {
+	if res := e.svc.Install(t.Context(), f, f.Candidates); res[0].Err == nil {
 		t.Fatal("install succeeded without its source")
 	}
 	if err := os.Rename(dir+"-gone", dir); err != nil {
 		t.Fatal(err)
 	}
-	if res := e.svc.Install(context.Background(), f, f.Candidates); res[0].Err != nil {
+	if res := e.svc.Install(t.Context(), f, f.Candidates); res[0].Err != nil {
 		t.Fatal(res[0].Err)
 	}
 	if got := readFile(t, filepath.Join(e.libDir("a"), "shared", "notes.md")); got != "notes" {
@@ -399,7 +398,7 @@ func TestInstallSameSourceIsAlready(t *testing.T) {
 	if c := f.Candidates[0]; c.Installed != "alpha" || c.Conflict != "" {
 		t.Fatalf("candidate = %+v, want Installed alpha", c)
 	}
-	res := e.svc.Install(context.Background(), f, f.Candidates)
+	res := e.svc.Install(t.Context(), f, f.Candidates)
 	if r := res[0]; r.Err != nil || !r.Already || r.Path != "alpha" {
 		t.Fatalf("install = %+v, want Already", r)
 	}
@@ -420,7 +419,7 @@ func TestInstallNameConflict(t *testing.T) {
 	if c := f.Candidates[0]; c.Conflict != "alpha" || c.Installed != "" {
 		t.Fatalf("candidate = %+v, want Conflict alpha", c)
 	}
-	res := e.svc.Install(context.Background(), f, f.Candidates)
+	res := e.svc.Install(t.Context(), f, f.Candidates)
 	wantErr(t, res[0].Err, ErrConflict, "alpha")
 	if rec := e.lock().Skills["alpha"]; rec.Source.URL != url1 {
 		t.Errorf("record source = %s, want %s", rec.Source.URL, url1)
@@ -452,11 +451,11 @@ func TestInstallLocalFolder(t *testing.T) {
 	}
 
 	// A folder inside the library is refused.
-	_, err := e.svc.Fetch(context.Background(), source.Spec{Kind: source.Local, Path: e.libDir("my-tool")})
+	_, err := e.svc.Fetch(t.Context(), source.Spec{Kind: source.Local, Path: e.libDir("my-tool")})
 	if err == nil || !strings.Contains(err.Error(), "inside the library") {
 		t.Errorf("fetch inside library: %v", err)
 	}
-	_, err = e.svc.Fetch(context.Background(), source.Spec{Kind: source.Local, Path: e.path("missing")})
+	_, err = e.svc.Fetch(t.Context(), source.Spec{Kind: source.Local, Path: e.path("missing")})
 	wantErr(t, err, ErrNotFound, "does not exist")
 }
 
@@ -817,7 +816,7 @@ func TestInstallCopyFailureLeavesNothing(t *testing.T) {
 
 	f := e.fetch(dir)
 	defer func() { _ = f.Close() }()
-	res := e.svc.Install(context.Background(), f, f.Candidates)
+	res := e.svc.Install(t.Context(), f, f.Candidates)
 	if res[0].Err == nil || !strings.Contains(res[0].Err.Error(), "outside the source") {
 		t.Fatalf("install = %+v", res[0])
 	}
@@ -838,7 +837,7 @@ func TestInstallLocalSkillIsSelfContained(t *testing.T) {
 
 	f := e.fetch(coll)
 	defer func() { _ = f.Close() }()
-	res := e.svc.Install(context.Background(), f, f.Candidates)
+	res := e.svc.Install(t.Context(), f, f.Candidates)
 	if res[0].Err == nil || !strings.Contains(res[0].Err.Error(), "tdd/shared") || !strings.Contains(res[0].Err.Error(), "outside the source") {
 		t.Fatalf("install = %+v", res[0])
 	}

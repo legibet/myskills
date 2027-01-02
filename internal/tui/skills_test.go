@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"context"
 	"fmt"
 	"regexp"
 	"slices"
@@ -862,7 +861,7 @@ func TestReloadReadsChangedFiles(t *testing.T) {
 // A load in flight on reload may have read the file before it changed: its
 // result is dropped and the doc loads again.
 func TestReloadRestartsLoadsInFlight(t *testing.T) {
-	ctx, th := context.Background(), newTheme(newTermColors())
+	ctx, th := t.Context(), newTheme(newTermColors())
 	p := newPreviewer()
 	d := dirDoc("/lib/tdd")
 	load := p.request(ctx, d, 40, th)

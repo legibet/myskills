@@ -314,7 +314,7 @@ type harness struct {
 
 func newHarness(t *testing.T, svc *fakeService, opts Options, w, h int) *harness {
 	t.Helper()
-	hs := &harness{t: t, a: newApp(context.Background(), svc, opts), svc: svc}
+	hs := &harness{t: t, a: newApp(t.Context(), svc, opts), svc: svc}
 	hs.send(tea.WindowSizeMsg{Width: w, Height: h})
 	hs.exec(hs.a.Init())
 	return hs

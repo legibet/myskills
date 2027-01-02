@@ -1,6 +1,8 @@
 package skill
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -189,7 +191,7 @@ func TestRead(t *testing.T) {
 		t.Errorf("ReadFile: %v", err)
 	}
 
-	if _, err := Read(filepath.Join(root, "missing")); !os.IsNotExist(err) {
+	if _, err := Read(filepath.Join(root, "missing")); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("missing SKILL.md: got %v, want not-exist error", err)
 	}
 }

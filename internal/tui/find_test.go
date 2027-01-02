@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"context"
 	"errors"
 	"io/fs"
 	"net/url"
@@ -419,7 +418,7 @@ func realCheckout(t *testing.T) (input string, f *core.Fetched) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if f, err = svc.Fetch(context.Background(), spec); err != nil {
+	if f, err = svc.Fetch(t.Context(), spec); err != nil {
 		t.Fatal(err)
 	}
 	return input, f

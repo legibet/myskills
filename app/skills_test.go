@@ -1,7 +1,9 @@
 package main
 
 import (
+	"errors"
 	"image/color"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -136,7 +138,7 @@ func TestDisableModifiedCopyDiscards(t *testing.T) {
 	}
 	h.confirm("Disable review in web?")
 	for _, p := range []string{modified, kept} {
-		if _, err := os.Stat(p); !os.IsNotExist(err) {
+		if _, err := os.Stat(p); !errors.Is(err, fs.ErrNotExist) {
 			t.Errorf("copy %s left: %v", p, err)
 		}
 	}
@@ -386,7 +388,7 @@ func TestRefreshModifiedCopyAsks(t *testing.T) {
 		t.Errorf("message = %q", msg)
 	}
 	h.confirm("Discard local changes?")
-	if _, err := os.Stat(filepath.Join(copied, "notes.md")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(copied, "notes.md")); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("the local change stayed: %v", err)
 	}
 }

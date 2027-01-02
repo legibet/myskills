@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"net/url"
 	"os"
 	"os/exec"
@@ -231,12 +230,12 @@ func (h *harness) add(spec string) {
 	if err != nil {
 		h.t.Fatal(err)
 	}
-	f, err := h.svc.Fetch(context.Background(), sp)
+	f, err := h.svc.Fetch(h.t.Context(), sp)
 	if err != nil {
 		h.t.Fatal(err)
 	}
 	defer func() { _ = f.Close() }()
-	for _, r := range h.svc.Install(context.Background(), f, f.Candidates) {
+	for _, r := range h.svc.Install(h.t.Context(), f, f.Candidates) {
 		if r.Err != nil {
 			h.t.Fatalf("install %s: %v", r.Candidate.Name, r.Err)
 		}
