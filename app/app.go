@@ -15,9 +15,13 @@ import (
 
 // desktop is what the app asks of the system, faked in tests.
 type desktop struct {
-	chooseFolder func(title string) string // blocks; "" when canceled
-	reveal       func(path string)         // shows the item in the file manager
-	open         func(path string)         // opens the file in its default app
+	chooseFolder    func(title string) string // blocks; "" when canceled
+	reveal          func(path string)         // shows the item in the file manager
+	open            func(path string)         // opens the file in its default app
+	checkForUpdates func()                    // opens the app updater window
+	quit            func()                    // quits the app
+	version         string                    // app version ("0.5.0"), "" in development builds
+	hasAppMenu      bool                      // true on macOS, where the system menu bar holds app commands
 }
 
 // app is the window's model: the last read of the library and the places,
@@ -43,6 +47,10 @@ type app struct {
 	alert  *ui.Signal[*alert] // the alert shown
 	alerts []*alert           // those waiting for it to close
 
+	about           *ui.Signal[bool]   // whether the About dialog is open
+	updateAvailable *ui.Signal[string] // newer app version found in the background, "" when none
+	updateReady     *ui.Signal[bool]   // an update finished installing in the background and awaits relaunch
+
 	page     *ui.Signal[string]
 	skills   skillsPage
 	projects projectsPage
@@ -53,15 +61,18 @@ type app struct {
 func newApp(svc *core.Service, desk desktop) *app {
 	a := &app{
 		svc: svc, desk: desk,
-		data:     ui.NewSignal(&data{}),
-		busy:     ui.NewSet[string](),
-		working:  ui.NewSet[string](),
-		alert:    ui.NewSignal[*alert](nil),
-		page:     ui.NewSignal(pageSkills),
-		skills:   newSkillsPage(),
-		projects: newProjectsPage(),
-		find:     newFindPage(),
-		agents:   newAgentsPage(),
+		data:            ui.NewSignal(&data{}),
+		busy:            ui.NewSet[string](),
+		working:         ui.NewSet[string](),
+		alert:           ui.NewSignal[*alert](nil),
+		about:           ui.NewSignal(false),
+		updateAvailable: ui.NewSignal(""),
+		updateReady:     ui.NewSignal(false),
+		page:            ui.NewSignal(pageSkills),
+		skills:          newSkillsPage(),
+		projects:        newProjectsPage(),
+		find:            newFindPage(),
+		agents:          newAgentsPage(),
 	}
 	a.ctx, a.cancel = context.WithCancel(context.Background())
 	return a

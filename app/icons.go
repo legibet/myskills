@@ -11,6 +11,17 @@ import (
 //go:embed icons/*.svg
 var iconFiles embed.FS
 
+//go:embed icon/icon.png
+var appIcon []byte
+
+var appBitmap = func() *ui.Bitmap {
+	b, err := ui.DecodeBitmapScaled(appIcon, 128)
+	if err != nil {
+		panic(err)
+	}
+	return b
+}()
+
 func icon(name string) *ui.SVG {
 	data, err := iconFiles.ReadFile("icons/" + name + ".svg")
 	if err != nil {
@@ -34,4 +45,6 @@ var (
 	iconFolder   = icon("folder")
 	iconReveal   = icon("folder-open")
 	iconChevrons = icon("chevrons-up-down")
+	iconMore     = icon("ellipsis")
+	iconUpdate   = icon("circle-arrow-up")
 )
