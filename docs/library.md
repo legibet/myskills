@@ -9,7 +9,7 @@ Skills follow https://agentskills.io/specification. The frontmatter is read as a
 - `SKILL.md` is UTF-8 and starts with a `---` frontmatter block that is a YAML mapping.
 - `name`: a string of 1–64 characters from `[a-z0-9-]`, with no leading or trailing `-` and no `--`. It equals the directory name.
 - `description`: a non-empty string of at most 1024 characters.
-- Optional, and type-checked when present: `license` (string), `compatibility` (string, 1–500 characters), `allowed-tools` (string), `metadata` (mapping).
+- Optional, and type-checked when present: `license` (string), `compatibility` (string, 1–500 characters), `allowed-tools` (string, or a list of strings as Claude Code takes), `metadata` (mapping).
 - `metadata` entries whose key and value are scalars are kept for display, as written (`version: 1.0` shows `1.0`). Nested and null values are skipped rather than rejected: clients keep their own data there (`metadata.openclaw: {…}`), and agents load such skills.
 
 A library scan reports each invalid skill with the reason, and goes on.

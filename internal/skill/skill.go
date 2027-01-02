@@ -158,8 +158,19 @@ func Parse(data []byte) (Metadata, error) {
 	if m.License, err = field(fields, "license", false); err != nil {
 		return Metadata{}, err
 	}
-	if m.AllowedTools, err = field(fields, "allowed-tools", false); err != nil {
-		return Metadata{}, err
+	if v, ok := fields["allowed-tools"]; ok {
+		// The specification has a string here; Claude Code also takes a list.
+		items := []*yaml.Node{v}
+		if v.Kind == yaml.SequenceNode {
+			items = v.Content
+		}
+		tools := make([]string, len(items))
+		for i, item := range items {
+			if tools[i], err = stringValue("allowed-tools", item); err != nil {
+				return Metadata{}, err
+			}
+		}
+		m.AllowedTools = strings.Join(tools, ", ")
 	}
 	if v, ok := fields["compatibility"]; ok {
 		if m.Compatibility, err = stringValue("compatibility", v); err != nil {

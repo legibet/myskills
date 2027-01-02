@@ -72,6 +72,7 @@ func TestReadFileValid(t *testing.T) {
 			},
 		},
 		{"empty metadata", "---\nname: tdd\ndescription: d\nmetadata: {}\n---\n", Metadata{Name: "tdd", Description: "d"}},
+		{"allowed-tools list", "---\nname: tdd\ndescription: d\nallowed-tools:\n  - Read\n  - Bash(git status *)\n---\n", Metadata{Name: "tdd", Description: "d", AllowedTools: "Read, Bash(git status *)"}},
 		{
 			"metadata not all strings",
 			"---\nname: tdd\ndescription: d\nmetadata:\n  version: 1.0\n  1: x\n  empty:\n  openclaw:\n    emoji: \"✍️\"\n  tags: [a]\n---\n",
@@ -138,7 +139,8 @@ func TestReadFileInvalid(t *testing.T) {
 		{"description too long", "---\nname: tdd\ndescription: " + strings.Repeat("é", 1025) + "\n---\n", "description must be at most 1024 characters, got 1025"},
 		{"license int", "---\nname: tdd\n" + desc + "license: 2\n---\n", "license must be a string, got int"},
 		{"license null", "---\nname: tdd\n" + desc + "license:\n---\n", "license must be a string, got null"},
-		{"allowed-tools list", "---\nname: tdd\n" + desc + "allowed-tools: [Bash]\n---\n", "allowed-tools must be a string, got list"},
+		{"allowed-tools mapping", "---\nname: tdd\n" + desc + "allowed-tools: {a: b}\n---\n", "allowed-tools must be a string, got mapping"},
+		{"allowed-tools list of ints", "---\nname: tdd\n" + desc + "allowed-tools: [Bash, 1]\n---\n", "allowed-tools must be a string, got int"},
 		{"compatibility empty", "---\nname: tdd\n" + desc + "compatibility: \"\"\n---\n", "compatibility must be 1-500 characters, got 0"},
 		{"compatibility too long", "---\nname: tdd\n" + desc + "compatibility: " + strings.Repeat("c", 501) + "\n---\n", "compatibility must be 1-500 characters, got 501"},
 		{"compatibility bool", "---\nname: tdd\n" + desc + "compatibility: false\n---\n", "compatibility must be a string, got bool"},
