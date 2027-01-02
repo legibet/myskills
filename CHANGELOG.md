@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Desktop app: update all skills in one click; skills with local edits are skipped and any failures are reported together.
+- Desktop app, TUI and CLI: show when each skill was added or last updated.
+- Desktop app: on Linux and Windows, the sidebar shows the app's name and has a menu at the bottom for Check for Updates, About and Quit; on all platforms, the sidebar offers an app update when one is ready.
+- Desktop app: on Linux, the app now works on GTK 4.6 and later, including Ubuntu 22.04 and Debian 12.
+- Desktop app: Enable in Project… opens the folder chooser directly when every known project already has the skill.
+- Skills with `allowed-tools` as a YAML list are now accepted.
+
 ## 0.5.0
 
 - Desktop app: updates itself. It checks once a day, shows what is new and installs the update when you agree; `Check for Updates…` in the menu checks at once. 0.4.1 and earlier can't, so install this version once with the command in the README.
