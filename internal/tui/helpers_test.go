@@ -214,7 +214,7 @@ func (f *fakeService) ApplyUpdates(u *core.Updates, paths []string, force bool) 
 		if r.Err == nil && i >= 0 && f.lib[i].Record != nil {
 			rec := *f.lib[i].Record
 			rec.Commit += "+1"
-			f.lib[i].Record, f.lib[i].Modified, r.Updated = &rec, false, true
+			f.lib[i].Record, f.lib[i].Modified = &rec, false
 		}
 		out = append(out, r)
 	}
