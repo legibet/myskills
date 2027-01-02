@@ -149,7 +149,8 @@ func TestFindReturnSearchesAtOnce(t *testing.T) {
 	h.openFind()
 	h.tt.Type("review")
 	h.tt.Key(0, ui.KeyEnter)
-	if h.a.find.found.Peek().work != searching {
+	// A quick reply may have ended the search already.
+	if h.a.find.found.Peek().work == typing {
 		t.Fatal("Return should search without waiting")
 	}
 	h.settle()
