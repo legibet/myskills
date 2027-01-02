@@ -40,6 +40,8 @@ func TestEnableGloballyAndInProject(t *testing.T) {
 	h := newHarness(t)
 	h.add(h.repo("pack", map[string]string{"review": "skills/review", "tdd": "skills/tdd"}))
 	proj := h.project("web")
+	proj2 := h.project("api")
+	proj3 := h.project("cli")
 	h.start()
 	h.want("review", "tdd", "Not enabled", "The body of review.")
 
@@ -48,18 +50,38 @@ func TestEnableGloballyAndInProject(t *testing.T) {
 		t.Fatalf("global = %v, want [review]", got)
 	}
 
+	// With no other known projects, Enable in Project… opens the folder chooser directly.
 	h.folder = proj.Root
-	h.choose("Enable in Project…", "Choose Folder…")
+	h.click("Enable in Project…")
+	if got := h.tt.Menu(); len(got) > 0 {
+		t.Fatalf("opened menu with no known projects: %q", got)
+	}
 	if got := h.enabled(proj); !slices.Equal(got, []string{"review"}) {
 		t.Fatalf("project = %v, want [review]", got)
 	}
 	h.want("web", "Global, 1 project")
 
-	// A known project is offered by name once it has a skill.
+	// A known project without the skill opens the menu with it and Choose Folder….
 	h.click("tdd")
+	h.folder = proj2.Root
+	h.choose("Enable in Project…", "Choose Folder…")
+	if got := h.enabled(proj2); !slices.Equal(got, []string{"tdd"}) {
+		t.Fatalf("project2 = %v, want [tdd]", got)
+	}
+
 	h.choose("Enable in Project…", core.Tilde(proj.Root))
 	if got := h.enabled(proj); !slices.Equal(got, []string{"review", "tdd"}) {
 		t.Fatalf("project = %v, want [review tdd]", got)
+	}
+
+	// Once every known project has the skill, it returns to opening the folder chooser directly.
+	h.folder = proj3.Root
+	h.click("Enable in Project…")
+	if got := h.tt.Menu(); len(got) > 0 {
+		t.Fatalf("opened menu once all known projects had the skill: %q", got)
+	}
+	if got := h.enabled(proj3); !slices.Equal(got, []string{"tdd"}) {
+		t.Fatalf("project3 = %v, want [tdd]", got)
 	}
 }
 
@@ -68,7 +90,7 @@ func TestChooseHomeFolderIsRefused(t *testing.T) {
 	h.add(h.repo("pack", map[string]string{"review": "skills/review"}))
 	h.start()
 	h.folder = h.home
-	h.choose("Enable in Project…", "Choose Folder…")
+	h.click("Enable in Project…")
 	h.wantAlert("Can't enable skills in ~")
 	if !strings.Contains(h.alert().message, "home directory") {
 		t.Errorf("message = %q", h.alert().message)

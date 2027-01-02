@@ -333,7 +333,14 @@ func (a *app) enabledIn(path string) {
 	})
 	a.placementCard(rows.Get, placeLead, func() {
 		ui.Row().Style(rowStyle, s.MinHeight(42)).Children(func() {
-			action(iconAdd, "Enable in Project…").Disabled(a.showsWork(path)).Menu(func(m *ui.Menu) { a.projectsMenu(m, path) })
+			add := func() ui.Element {
+				return action(iconAdd, "Enable in Project…").Disabled(a.showsWork(path))
+			}
+			ui.Show(func() bool { return len(a.data.Get().projectsWithout(path)) > 0 }, func() {
+				add().Menu(func(m *ui.Menu) { a.projectsMenu(m, path) })
+			}, func() {
+				add().OnClick(func() { a.enableInFolder(path) })
+			})
 		})
 	})
 }
@@ -346,28 +353,28 @@ func (a *app) projectsMenu(m *ui.Menu, path string) {
 	if !ok {
 		return
 	}
-	known := false
-	for _, p := range d.places {
-		if _, ok := p.enablement(path); ok || p.scope.IsGlobal() {
-			continue
+	for _, sc := range d.projectsWithout(path) {
+		m.Item(core.Tilde(sc.Root)).OnClick(func() {
+			a.enable(sc, sk, core.EnableOptions{Mode: core.Link})
+		})
+	}
+	m.Separator()
+	m.Item("Choose Folder…").OnClick(func() { a.enableInFolder(path) })
+}
+
+// enableInFolder enables a skill in the project of a folder chosen.
+func (a *app) enableInFolder(path string) {
+	sk, ok := a.data.Peek().skill(path)
+	if !ok {
+		return
+	}
+	a.chooseFolder("Choose a project folder", func(dir string) {
+		sc, err := a.svc.ProjectScope(dir) // docs/enabling.md
+		if err != nil {
+			a.fail("Can't enable skills in "+core.Tilde(dir), err)
+			return
 		}
-		known = true
-		m.Item(core.Tilde(p.scope.Root)).OnClick(func() {
-			a.enable(p.scope, sk, core.EnableOptions{Mode: core.Link})
-		})
-	}
-	if known {
-		m.Separator()
-	}
-	m.Item("Choose Folder…").OnClick(func() {
-		a.chooseFolder("Choose a project folder", func(dir string) {
-			sc, err := a.svc.ProjectScope(dir) // docs/enabling.md
-			if err != nil {
-				a.fail("Can't enable skills in "+core.Tilde(dir), err)
-				return
-			}
-			a.enable(sc, sk, core.EnableOptions{})
-		})
+		a.enable(sc, sk, core.EnableOptions{})
 	})
 }
 
